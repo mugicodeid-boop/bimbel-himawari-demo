@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f7fb">
+  <meta name="description" content="Demo interaktif sistem manajemen Bimbel Himawari.">
+  <title>Himawari — Sistem Manajemen Bimbel</title>
+  <link rel="stylesheet" href="./styles.css?v=20261206.12">
+  <script defer src="./vendor/lucide.min.js"></script>
+  <script defer src="./vendor/qrcode.js"></script>
+  <script defer src="./vendor/jsQR.js"></script>
+  <script defer src="./vendor/xlsx.mini.min.js"></script>
+  <script defer src="./vendor/jspdf.min.js"></script>
+  <script defer src="./vendor/jspdf-autotable.min.js"></script>
+  <script defer src="./pdf.js?v=20261206.12"></script>
+  <script defer src="./data.js?v=20261206.12"></script>
+  <script defer src="./attendance-workflow.js?v=20261206.12"></script>
+  <script defer src="./analytics.js?v=20261206.12"></script>
+  <script defer src="./landing.js?v=20261206.13"></script>
+  <script defer src="./agenda.js?v=20261206.12"></script>
+  <script defer src="./classes.js?v=20261206.12"></script>
+  <script defer src="./billing.js?v=20261206.12"></script>
+  <script defer src="./views.js?v=20261206.12"></script>
+  <script defer src="./workspaces.js?v=20261206.12"></script>
+  <script defer src="./actions.js?v=20261206.13"></script>
+  <script defer src="./app.js?v=20261206.12"></script>
+</head>
+<body>
+  <div id="public-view" tabindex="-1" hidden></div>
+  <div id="workspace-shell" class="shell" hidden>
+    <aside id="sidebar" class="sidebar" aria-label="Navigasi utama">
+      <a class="brand" href="#dashboard">
+        <span class="brand-mark"><i data-lucide="sun"></i></span>
+        <span><strong>Himawari<span>.</span></strong><small>MANAJEMEN BIMBEL</small></span>
+      </a>
+      <nav id="nav" class="navigation"></nav>
+      <div class="sidebar-bottom">
+        <button class="demo-card" id="demo-button" data-action="demo">
+          <span class="demo-icon"><i data-lucide="sparkles"></i></span>
+          <span><strong>Mode Demo</strong><small>Jelajahi semua peran</small></span>
+          <i data-lucide="chevron-right" class="demo-arrow"></i>
+        </button>
+      </div>
+    </aside>
+    <button class="mobile-backdrop" aria-label="Tutup navigasi" data-action="close-sidebar"></button>
+    <div class="workspace">
+      <header class="topbar">
+        <div class="breadcrumb">
+          <button class="icon-button menu-toggle" aria-label="Buka navigasi" data-action="sidebar"><i data-lucide="menu"></i></button>
+          <span class="crumb-home"><i data-lucide="panels-top-left"></i> Ruang kerja</span>
+          <i data-lucide="chevron-right" class="crumb-arrow"></i><strong id="current-page">Dashboard</strong>
+        </div>
+        <div class="header-actions">
+          <button class="search-trigger" data-action="search" aria-label="Buka pencarian"><i data-lucide="search"></i><span>Cari sesuatu…</span><kbd>⌘ K</kbd></button>
+          <button class="icon-button notice-trigger" data-action="notifications" aria-label="Notifikasi" aria-expanded="false"><i data-lucide="bell"></i><span id="unread-dot"></span></button>
+          <div class="header-divider"></div>
+          <button class="profile-trigger" data-action="profile" aria-label="Buka menu profil" aria-expanded="false"><span class="profile-avatar" id="profile-initials">AH</span><span class="profile-copy"><strong id="profile-name">Admin Himawari</strong><small id="profile-role">Administrator</small></span><i data-lucide="chevron-down"></i></button>
+          <div id="popover"></div>
+        </div>
+      </header>
+      <main id="view" class="content" tabindex="-1"></main>
+      <footer class="footer"><span>© 2026 Bimbel Himawari</span><span><i data-lucide="circle-help"></i> <button data-action="demo">Tentang demo</button></span></footer>
+    </div>
+  </div>
+  <dialog id="dialog" class="dialog"></dialog>
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+  <section id="print-view"></section>
+</body>
+</html>

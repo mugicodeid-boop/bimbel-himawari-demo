@@ -1,0 +1,420 @@
+const menuItems = [
+  ['dashboard','Dashboard','layout-dashboard'],['operations','Operasional','workflow'],
+  ['workflows','Alur Kerja','route'],['teaching','Rekap Mengajar','calendar-check'],['class-team','Kelas & Tim','users-round'],
+  ['classes','Kelas','panels-top-left'],['schedule','Jadwal Kelas','calendar-days'],['attendance','Absensi','scan-line'],
+  ['students','Data Siswa','users-round'],['admissions','Pendaftaran','user-round-plus'],['points','Poin Siswa','star'],
+  ['parent-reports','Laporan Orang Tua','file-text'],['billing','Pembayaran','wallet'],['my-billing','Tagihan Saya','wallet'],['payroll','Penggajian','banknote'],
+  ['reports','Laporan','chart-no-axes-combined'],['settings','Pengaturan','settings-2'],['tutors','Pengajar & Karyawan','graduation-cap'],
+  ['backup','Backup Data','database-backup'],['access','Akses Demo','shield'],
+];
+const pageCatalog = Object.fromEntries(menuItems.map(([key,label,symbol]) => [key,{label,symbol}]));
+const classPages = ['classes','schedule'];
+const studentPages = ['students','admissions','points','parent-reports'];
+const financePages = ['billing','payroll'];
+const settingsPages = ['settings','tutors','backup'];
+const operationalPages = ['workflows',...classPages,'attendance',...studentPages];
+const adminPages = ['dashboard',...operationalPages,'billing'];
+const personalNav = [['dashboard'],['schedule','Jadwal Saya'],['attendance','Absensi Saya']];
+const roles = {
+  owner:{label:'Owner',title:'Pemilik bimbel',name:'Owner Himawari',avatar:'OH',icon:'crown',description:'Analitik, keputusan, dan akses Admin',
+    pages:[...adminPages,'operations','payroll','reports',...settingsPages],
+    nav:[['dashboard'],['operations','Operasional',operationalPages],['billing','Keuangan',financePages],['reports'],['settings','Pengaturan',settingsPages]]},
+  admin:{label:'Admin',title:'Administrator',icon:'shield-check',description:'Jadwal, siswa, absensi, dan tagihan',pages:adminPages,
+    nav:[['dashboard'],['workflows'],['admissions'],['classes','Kelas & Jadwal',classPages],['attendance'],['students','Siswa',studentPages.filter(page => page !== 'admissions')],['billing']]},
+  tutor:{label:'Pengajar',title:'Pengajar',icon:'graduation-cap',description:'Jadwal mengajar dan QR pribadi',pages:['dashboard','schedule','class-team','attendance','teaching'],
+    nav:[['dashboard'],['schedule','Jadwal Mengajar'],['class-team'],['attendance','QR & Absensi'],['teaching']]},
+  student:{label:'Siswa',title:'Peserta bimbel',icon:'book-open',description:'Jadwal belajar, QR, poin, dan tagihan',pages:['dashboard','schedule','attendance','points','my-billing'],
+    nav:[...personalNav,['points','Poin Saya'],['my-billing']]},
+  guest:{label:'Akses Demo',title:'Akun tidak aktif',name:'Tamu',avatar:'T',pages:['access'],nav:[['access']]},
+};
+const demoRoles = ['owner','admin','tutor','student'];
+const DB_KEY = 'himawari-demo-v1';
+const DEMO_ROLE_KEY = 'himawari-demo-role';
+const demoAccountKey = role => 'himawari-demo-account-'+role;
+const STATION_ROOM_KEY = 'himawari-station-room';
+function storedStationRoom() {
+  try { return sessionStorage.getItem(STATION_ROOM_KEY) ?? ''; } catch { return ''; }
+}
+const byId = id => document.getElementById(id);
+const main = byId('view');
+const publicView = byId('public-view');
+const dialog = byId('dialog');
+const clean = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[char]);
+const icon = (name, cls = '') => `<i data-lucide="${name}" class="${cls}" aria-hidden="true"></i>`;
+const icons = () => window.lucide?.createIcons();
+const id = () => globalThis.crypto?.randomUUID?.() ?? String(Date.now()) + Math.random().toString(16).slice(2);
+const dateAt = date => new Date(date + 'T12:00:00+07:00');
+const jakartaCalendar = new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Jakarta',year:'numeric',month:'2-digit',day:'2-digit'});
+const localToday = () => {
+  const parts = jakartaCalendar.formatToParts(new Date());
+  const value = type => parts.find(part => part.type === type).value;
+  return [value('year'),value('month'),value('day')].join('-');
+};
+const localTime = () => new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Jakarta',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date());
+const formatDate = (date, options = {day:'numeric',month:'short',year:'numeric'}) => date ? new Intl.DateTimeFormat('id-ID',{timeZone:'Asia/Jakarta',...options}).format(dateAt(date)) : '—';
+const shortDate = date => formatDate(date,{day:'numeric',month:'short'});
+const monthLabel = period => formatDate(period + '-01',{month:'long',year:'numeric'});
+const addDays = (date, count) => {
+  const time = dateAt(date);
+  time.setUTCDate(time.getUTCDate() + count);
+  return time.toISOString().slice(0,10);
+};
+const rupiah = number => 'Rp' + new Intl.NumberFormat('id-ID').format(number);
+const compactMoney = number => number < 1e6 ? rupiah(number) : 'Rp' + new Intl.NumberFormat('id-ID',{maximumFractionDigits:2}).format(number / 1e6) + ' jt';
+const moneyPaid = invoice => invoice.payments.reduce((total, payment) => total + payment.amount, 0);
+const invoiceStatus = invoice => moneyPaid(invoice) >= invoice.total ? 'Lunas' : moneyPaid(invoice) > 0 ? 'Sebagian' : invoice.due < localToday() ? 'Terlambat' : 'Belum dibayar';
+const percent = (a, b) => b ? Math.round(a * 100 / b) : 0;
+const showName = (category, key) => db[category].find(person => person.id === key)?.name ?? '—';
+const displayTime = session => `${session.start}–${session.end}`;
+const datedSession = session => `${formatDate(session.date)}, ${displayTime(session)}`;
+const initials = name => name.split(' ').slice(0,2).map(word => word[0]).join('').toUpperCase();
+const isOwner = () => state.role === 'owner';
+const currentAdmin = () => {
+  const key = state.demoAccounts.admin || DEFAULT_ADMIN;
+  return db.admins.find(person => person.id === key && person.status === 'Aktif');
+};
+const canEdit = () => isOwner() || state.role === 'admin' && Boolean(currentAdmin());
+const accountLists = {admin:'admins',student:'students',tutor:'tutors'};
+const selectableDemoAccounts = ['admin','student'];
+const actorName = () => accountLists[state.role] ? showName(accountLists[state.role],currentActor()) : roles[state.role].name;
+const pageLabel = key => roles[state.role].nav.find(([page]) => page === key)?.[1] ?? pageCatalog[key].label;
+const currentActor = () => {
+  if (state.role === 'admin') return currentAdmin()?.id ?? '';
+  const collection = accountLists[state.role];
+  const fallback = state.role === 'student' ? 's1' : 't1';
+  if (!collection) return fallback;
+  const accounts = db[collection];
+  const active = key => accounts.find(person => person.id === key && person.status === 'Aktif');
+  const selected = selectableDemoAccounts.includes(state.role) ? active(state.demoAccounts[state.role]) : null;
+  return selected?.id ?? active(fallback)?.id ?? accounts.find(person => person.status === 'Aktif')?.id ?? '';
+};
+const activeStudents = () => db.students.filter(student => student.status === 'Aktif');
+const wasPresent = item => item && ['Hadir','Terlambat'].includes(item.status);
+const attendanceDay = () => {
+  const today = localToday();
+  return db.sessions.some(session => session.date === today) ? today : DEMO_DAY;
+};
+function tutorDailyRecords(entries) {
+  const daily = new Map();
+  const priority = item => !item.session ? 2 : Number(wasPresent(item));
+  for (const item of entries) {
+    if (item.type !== 'tutor') continue;
+    const key = item.person+'|'+item.date;
+    const current = daily.get(key);
+    if (!current || priority(item) > priority(current) || (priority(item) === priority(current) && item.time < current.time)) {
+      daily.set(key,item);
+    }
+  }
+  return [...daily.values()];
+}
+
+function readStore() {
+  try {
+    const stored = JSON.parse(localStorage.getItem(DB_KEY));
+    return stored && Array.isArray(stored.students) ?
+      addAttendanceDemoScenarios({...stored,employees:stored.employees ?? demoEmployees(),admins:stored.admins ?? demoAdmins()}) : demoSeed();
+  } catch {
+    return demoSeed();
+  }
+}
+let db = readStore();
+function getDemoRole() {
+  try {
+    const role = sessionStorage.getItem(DEMO_ROLE_KEY);
+    if (Object.hasOwn(roles,role)) return role;
+  } catch {
+    // The demo still works when browser storage is disabled.
+  }
+  return 'admin';
+}
+function setDemoRole(role) {
+  state.role = role;
+  try {
+    sessionStorage.setItem(DEMO_ROLE_KEY,role);
+  } catch {
+    // State in the current tab stays available.
+  }
+}
+const state = {
+  role:getDemoRole(), page:'dashboard', stationMode:false, stationRoom:storedStationRoom(), agendaTutor:'', agendaLevel:'', attendanceFocus:'', teamTutor:'', sidebar:false, popover:'', q:'', pageIndex:0, filter:'', tab:'',
+  date:DEMO_DAY, period:DEMO_MONTH, reportStudent:'s1', unread:true, dateOnly:false, analyticsAttendance:'student', analyticsPeriod:DEMO_MONTH, section:'', enrollmentProgram:'', enrollmentReceipt:null,
+  demoAccounts:Object.fromEntries(selectableDemoAccounts.map(role => {
+    try { return [role,sessionStorage.getItem(demoAccountKey(role))]; } catch { return [role,'']; }
+  })),
+};
+function save() {
+  try {
+    localStorage.setItem(DB_KEY, JSON.stringify(db));
+  } catch {
+    toast('Penyimpanan browser penuh atau dibatasi. Perubahan berlaku selama tab ini terbuka.', true);
+  }
+}
+function activity(text, symbol, ownerOnly = false) {
+  db.activity.unshift({text,icon:symbol,date:localToday(),actor:actorName(),ownerOnly});
+  state.unread = true;
+}
+function notify(session, text) {
+  const students = sessionRoster(session);
+  for (const student of students.length ? students : ['']) db.notifications.unshift({text,date:DEMO_DAY,tutor:session.tutor,student});
+}
+function auditAndRender(message, symbol, ownerOnly = false) {
+  if (message) activity(message,symbol,ownerOnly);
+  save();
+  dismiss();
+  render(false);
+  if (message) toast(message);
+}
+
+const button = (label, symbol, action, cls = '', attrs = '') => `<button type="button" class="button ${cls}" data-action="${action}" ${attrs}>${symbol ? icon(symbol) : ''}<span>${label}</span></button>`;
+const openButton = (label, action, key) => button(label,'',action,'small',`data-key="${clean(key)}"`);
+const linkButton = (label, url) => `<a class="link-button" href="#${url}">${label} ${icon('arrow-right')}</a>`;
+const tile = (symbol, color = '') => `<span class="tile-icon ${color}">${icon(symbol)}</span>`;
+const badgeColors = {'Aktif':'green','Hadir':'green','Lunas':'green','Disetujui':'green','Final':'green','Menunggu':'blue','Izin':'blue','Ditinjau':'violet','Terlambat':'amber','Sebagian':'amber','Alpa':'red','Ditolak':'red','Belum dibayar':'red','Dijadwal ulang':'blue','Absensi dibuka':'green','Absensi ditutup':'','Terjadwal':'blue','Nonaktif':'','Draft':''};
+const chip = (label, color = badgeColors[label] || '', symbol = '') => `<span class="chip ${color}">${symbol ? icon(symbol) : ''}${clean(label)}</span>`;
+const empty = (title = 'Belum ada data', detail = 'Data akan tampil di sini setelah tersedia.') => `<div class="empty">${tile('inbox')}<strong>${clean(title)}</strong>${clean(detail)}</div>`;
+const personCell = (name, sub = '', i = 0) => `<div class="cell-person"><span class="profile-avatar v${i % 4}">${clean(initials(name))}</span><span><strong>${clean(name)}</strong>${sub ? `<small>${clean(sub)}</small>` : ''}</span></div>`;
+const pageTitle = (title, caption, actions = '') => `<div class="page-heading animate"><div><h1>${title}</h1><p>${caption}</p></div>${actions ? `<div class="actions">${actions}</div>` : ''}</div>`;
+const panelHead = (title, caption = '', action = '') => `<header class="panel-head"><div><h2>${title}</h2>${caption ? `<p>${caption}</p>` : ''}</div>${action}</header>`;
+const definition = pairs => `<dl class="detail-list">${pairs.map(([label,value]) => `<div><dt>${clean(label)}</dt><dd>${clean(value)}</dd></div>`).join('')}</dl>`;
+const pills = (tabs, selected) => `<div class="tabs">${tabs.map(([value,label]) => `<button class="tab" type="button" data-action="tab" data-key="${value}" aria-pressed="${selected === value}">${label}</button>`).join('')}</div>`;
+const optionList = (values, selected) => values.map(entry => {
+  const [value,label] = Array.isArray(entry) ? entry : [entry,entry];
+  return `<option value="${clean(value)}"${String(value) === String(selected) ? ' selected' : ''}>${clean(label)}</option>`;
+}).join('');
+const dropdown = (name, label, values, chosen) => `<select class="select-button" data-control="${name}" aria-label="${clean(label)}">${optionList(values,chosen)}</select>`;
+const searchBox = placeholder => `<label class="input-search">${icon('search')}<input type="search" data-control="q" aria-label="${placeholder}" placeholder="${placeholder}" value="${clean(state.q)}"></label>`;
+const toolbar = (left='', right='') => `<div class="toolbar"><div class="toolbar-side">${left}</div><div class="toolbar-side">${right}</div></div>`;
+const queryMatches = (...fields) => fields.join(' ').toLowerCase().includes(state.q.trim().toLowerCase());
+const availablePeriods = (records = []) => Array.from(new Set([DEMO_MONTH, state.period, ...records.map(item => (item.period || item.date || '').slice(0, 7)).filter(Boolean)])).sort().reverse();
+const periodControl = records => dropdown('period','Periode laporan',availablePeriods(records).map(period => [period,monthLabel(period)]),state.period);
+const metric = (label, value, symbol, color, tag, order, title = null) => `<article class="metric animate" style="--order:${order}"><div class="metric-top">${tile(symbol,color)}${tag || ''}</div><strong class="metric-value"${title ? ` title="${clean(title)}"` : ''}>${clean(value)}</strong><span class="metric-label">${label}</span></article>`;
+const table = (heads, rows) => `<div class="table-scroll"><table><thead><tr>${heads.map(head => `<th scope="col">${head}</th>`).join('')}</tr></thead><tbody>${rows.length ? rows.map(row => `<tr>${row.map(cell => `<td>${cell}</td>`).join('')}</tr>`).join('') : `<tr><td colspan="${heads.length}">${empty('Tidak ada hasil','Coba ubah pencarian, filter, atau periode.')}</td></tr>`}</tbody></table></div>`;
+const PAGE_SIZE = 9;
+function dataRows(items, heads, makeRow) {
+  const pages = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
+  state.pageIndex = Math.min(state.pageIndex, pages - 1);
+  const start = state.pageIndex * PAGE_SIZE;
+  return table(heads,items.slice(start,start + PAGE_SIZE).map((item, index) => makeRow(item, start + index))) + `<div class="data-footer"><span>${items.length ? `${start + 1}–${Math.min(start + PAGE_SIZE,items.length)} dari ${items.length} data` : '0 data'}</span><span class="pagination"><button class="icon-button" data-action="paginate" data-key="-1" aria-label="Halaman sebelumnya" ${state.pageIndex === 0 ? 'disabled' : ''}>${icon('chevron-left')}</button><span>${state.pageIndex + 1} / ${pages}</span><button class="icon-button" data-action="paginate" data-key="1" aria-label="Halaman berikutnya" ${state.pageIndex + 1 >= pages ? 'disabled' : ''}>${icon('chevron-right')}</button></span></div>`;
+}
+function toast(message, error = false) {
+  const el = document.createElement('div');
+  el.className = 'toast' + (error ? ' error' : '');
+  el.innerHTML = icon(error ? 'circle-alert' : 'circle-check') + `<span>${clean(message)}</span>`;
+  byId('toasts').append(el);
+  icons();
+  setTimeout(() => el.remove(), 3800);
+}
+function viewFromHash() {
+  if (state.role === 'admin' && !currentAdmin()) setDemoRole('guest');
+  const hash = location.hash.slice(1);
+  const [route,parameter,subview] = hash.split('/');
+  state.stationMode = route === 'attendance' && parameter === 'ruang' && (canEdit() || state.role === 'tutor');
+  if (['','beranda','program','cara-daftar','daftar'].includes(route)) {
+    const isEnrollment = route === 'daftar';
+    const program = isEnrollment ? subjects.find(item => encodeURIComponent(item) === parameter) ?? '' : '';
+    if (state.page !== 'enrollment' || program !== state.enrollmentProgram) state.enrollmentReceipt = null;
+    Object.assign(state,{page:isEnrollment ? 'enrollment' : 'landing',section:['program','cara-daftar'].includes(route) ? route : '',
+      enrollmentProgram:program,sidebar:false,popover:''});
+    render(true);
+    return;
+  }
+  const allowed = roles[state.role].pages;
+  const page = allowed.includes(route) ? route : allowed[0];
+  if (page !== route || page === 'dashboard' && parameter === 'owner') history.replaceState(null,'','#'+page);
+  const permitted = allowed.includes(route);
+  const periodLink = permitted && ['attendance','billing','payroll','reports','parent-reports','teaching'].includes(page) && validMonth(parameter);
+  const agendaLink = ['attendance','schedule'].includes(page) && validDate(parameter);
+  const tabLink = permitted && canEdit() && page === 'schedule' && ['changes','covers','extras'].includes(parameter) ? parameter :
+    permitted && page === 'schedule' && parameter === 'hari-ini' ? 'daily' :
+    permitted && page === 'workflows' && ['daily','monthly'].includes(parameter) ? parameter :
+    permitted && page === 'class-team' && parameter === 'pengajar' ? 'team' : '';
+  const teamTutor = permitted && page === 'schedule' && state.role === 'tutor' && parameter === 'tim' &&
+    db.tutors.some(tutor => tutor.id === subview && tutor.status === 'Aktif') ? subview : '';
+  const filterLink = permitted && page === 'billing' && subview === 'unsettled' ? 'unsettled' :
+    permitted && page === 'admissions' && parameter === 'pending' ? 'pending' : '';
+  if (page !== state.page || teamTutor !== state.teamTutor || parameter === 'hari-ini' || periodLink || agendaLink || tabLink || filterLink ||
+    (['schedule','billing','admissions','workflows','class-team'].includes(page) && !parameter && (state.tab || state.filter)) ||
+    (page === 'attendance' && !parameter)) {
+    const attendanceTab = page === 'attendance' && periodLink ? (subview === 'tutor' && canEdit() ? 'tutor' : 'student') : '';
+    const date = agendaLink ? parameter : ['attendance','schedule'].includes(page) ? localToday() : DEMO_DAY;
+    Object.assign(state,{page,q:'',pageIndex:0,filter:filterLink,teamTutor,attendanceFocus:page === 'attendance' && ['review','active'].includes(subview) && canEdit() ? subview : '',
+      tab:tabLink || attendanceTab,date,dateOnly:false,
+      period:periodLink ? parameter : ['attendance','parent-reports','teaching'].includes(page) ? localToday().slice(0,7) : (page === 'dashboard' && isOwner() ? state.analyticsPeriod : DEMO_MONTH)});
+  }
+  state.sidebar = false;
+  state.popover = '';
+  render(true);
+}
+function navigate(page) {
+  if (location.hash === '#' + page) viewFromHash();
+  else location.hash = page;
+}
+function refreshChrome() {
+  const role = roles[state.role];
+  byId('nav').innerHTML = `<section class="nav-group">${role.nav.map(([key,label,children = []]) => {
+    const current = key === state.page ? ' aria-current="page"' : children.includes(state.page) ? ' aria-current="location"' : '';
+    return `<a class="nav-link" href="#${key}"${current}>${icon(pageCatalog[key].symbol)}<span>${label ?? pageLabel(key)}</span>${icon('chevron-right','nav-arrow')}</a>`;
+  }).join('')}</section>`;
+  byId('current-page').textContent = pageLabel(state.page);
+  byId('profile-name').textContent = actorName();
+  byId('profile-role').textContent = role.title;
+  byId('profile-initials').textContent = accountLists[state.role] ? initials(actorName()) : role.avatar;
+  byId('unread-dot').hidden = !state.unread;
+  document.body.classList.toggle('sidebar-open',state.sidebar);
+  document.querySelector('.menu-toggle').setAttribute('aria-expanded',String(state.sidebar));
+  refreshPopover();
+}
+const isStationView = () => state.page === 'attendance' && state.stationMode && (canEdit() || state.role === 'tutor');
+const views = {dashboard,operations:operationalDashboard,workflows:workflowPage,teaching:teachingPage,'class-team':classTeamPage,classes:classLanding,students,admissions,tutors,schedule,attendance,points,billing,'my-billing':studentBillingPage,payroll,
+  reports,'parent-reports':reports,settings:settingsPage,backup,access:unavailableAccount};
+function contextNavigation() {
+  const groups = [[classPages,'Kelas dan jadwal'],[studentPages,'Siswa'],[financePages,'Keuangan'],[settingsPages,'Pengaturan']];
+  const group = groups.find(([pages]) => pages.includes(state.page));
+  if (!group) return '';
+  const [pages,label] = group;
+  const allowed = pages.filter(page => roles[state.role].pages.includes(page));
+  if (allowed.length < 2) return '';
+  const labels = {classes:'Daftar kelas',schedule:'Kalender jadwal',settings:'Akses Admin'};
+  return `<nav class="context-nav" aria-label="${label}">${allowed.map(page =>
+    `<a href="#${page}"${page === state.page ? ' aria-current="page"' : ''}>${labels[page] ?? pageCatalog[page].label}</a>`).join('')}</nav>`;
+}
+function render(full, keepControl) {
+  const existingStation = main.querySelector('#room-station');
+  if (existingStation && isStationView()) {
+    updateStationPanel();
+    return;
+  }
+  if (existingStation) {
+    stopCamera();
+    main.replaceChildren();
+  }
+  const scroll = window.scrollY;
+  const publicPage = state.page === 'landing' || state.page === 'enrollment';
+  if (!publicPage && syncWeeklySchedules(['schedule','attendance'].includes(state.page) ? state.date : localToday())) save();
+  byId('workspace-shell').hidden = publicPage;
+  publicView.hidden = !publicPage;
+  document.body.classList.toggle('public-mode',publicPage);
+  if (publicPage) {
+    if (state.page !== 'landing' || publicView.dataset.page !== state.page) {
+      publicView.innerHTML = state.page === 'landing' ? landingPage() : enrollmentPage();
+      publicView.dataset.page = state.page;
+      icons();
+    }
+    if (state.section) byId(state.section)?.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
+    else window.scrollTo(0,0);
+    return;
+  }
+  const expected = keepControl?.dataset.control;
+  const selection = expected === 'q' ? [keepControl.selectionStart,keepControl.selectionEnd] : null;
+  refreshChrome();
+  main.classList.toggle('static-update',!full);
+  main.innerHTML = contextNavigation()+views[state.page]();
+  icons();
+  if (isStationView()) mountAutoRoomStation();
+  else updatePersonalPanel();
+  if (full) window.scrollTo(0,0);
+  else window.scrollTo(0,scroll);
+  if (expected) {
+    const field = main.querySelector('[data-control="' + expected + '"]');
+    field?.focus({preventScroll:true});
+    if (field && selection && selection[0] !== null) field.setSelectionRange(...selection);
+  }
+}
+function userNotifications() {
+  if (isOwner()) return db.activity.filter(item => item.ownerOnly);
+  if (canEdit()) return db.activity.filter(item => !item.ownerOnly);
+  return db.notifications.filter(item => item[state.role] === currentActor());
+}
+function refreshPopover() {
+  document.querySelector('.profile-trigger').setAttribute('aria-expanded', String(state.popover === 'profile'));
+  document.querySelector('.notice-trigger').setAttribute('aria-expanded', String(state.popover === 'notifications'));
+  const list = userNotifications();
+  const content = state.popover === 'profile'
+    ? `<div class="popover-title">${clean(actorName())}</div><div class="popover-body">
+      ${selectableDemoAccounts.includes(state.role) ? button('Ganti akun demo','user-round','demo-accounts','',`data-key="${state.role}"`) : ''}
+      ${state.role === 'tutor' ? '' : `<button type="button" data-action="demo">${icon('shuffle')} Ganti peran demo</button>`}
+      <a href="#beranda">${icon('globe')} Beranda Himawari</a></div>`
+    : `<div class="popover-title">Notifikasi${button('Tandai dibaca','','mark-read','ghost small')}</div><div class="popover-body">${list.length ? list.slice(0,6).map(item => item.route === 'my-billing' && state.role === 'student' ?
+      `<a href="#my-billing">${icon('receipt')}<span>${clean(item.text)}</span></a>` :
+      `<button type="button" data-action="notice-item" data-key="${clean(item.text)}">${icon(item.icon || 'bell')}<span>${clean(item.text)}</span></button>`).join('') : empty('Belum ada notifikasi','Perubahan akun dan jadwal akan tampil di sini.')}</div>`;
+  byId('popover').innerHTML = state.popover ? `<div class="popover">${content}</div>` : '';
+}
+function showDialog(title, caption, html) {
+  state.popover = '';
+  refreshPopover();
+  dialog.setAttribute('aria-labelledby','modal-title');
+  dialog.innerHTML = `<div class="dialog-head"><div><h2 id="modal-title">${title}</h2>${caption ? `<p>${caption}</p>` : ''}</div><button type="button" class="icon-button" aria-label="Tutup dialog" data-action="dismiss">${icon('x')}</button></div><div class="dialog-body">${html}</div>`;
+  if (!dialog.open) dialog.showModal();
+  icons();
+}
+function dismiss() {
+  billingBatch = null;
+  if (dialog.open) dialog.close();
+}
+function handleControl(e) {
+  const control = e.target.dataset.control;
+  if (!control || (control === 'q') !== (e.type === 'input')) return;
+  const value = e.target.value;
+  if (control === 'stationRoom') {
+    setStationRoom(value);
+    updateStationPanel();
+    return;
+  }
+  if (control === 'period' && state.page === 'dashboard' && state.role === 'owner') state.analyticsPeriod = value;
+  if (control === 'date') {
+    if (!value && state.page === 'schedule') return;
+    state.dateOnly = Boolean(value) && !(state.page === 'attendance' && canEdit() && state.tab === '');
+    if (value && state.page === 'attendance') state.period = value.slice(0,7);
+  }
+  state[control] = value || (control === 'date' ? DEMO_DAY : '');
+  state.pageIndex = 0;
+  render(false,e.target);
+}
+window.addEventListener('hashchange', () => {
+  viewFromHash();
+  if (!dialog.open) (publicView.hidden ? main : publicView).focus({preventScroll:true});
+});
+document.addEventListener('input',handleControl);
+document.addEventListener('change',handleControl);
+document.addEventListener('click',handleAction);
+document.addEventListener('submit',handleSubmit);
+document.addEventListener('keydown',e => {
+  if (publicView.hidden && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    openSearch();
+  }
+  if (e.key === 'Escape' && !dialog.open && (state.popover || state.sidebar)) {
+    state.popover = '';
+    state.sidebar = false;
+    refreshChrome();
+    icons();
+  }
+});
+window.addEventListener('pagehide',stopCamera);
+dialog.addEventListener('cancel',() => {billingBatch = null;});
+dialog.addEventListener('click',e => {
+  if (e.target !== dialog) return;
+  const box = dialog.getBoundingClientRect();
+  if (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom) dismiss();
+});
+const addAgenda = !db.agendaExampleAdded;
+addAgendaExamples(db);
+const recurringAdded = syncWeeklySchedules();
+const schedulesAdded = initializeQrSchedules(db);
+const schedulesClosed = settleRoomAttendance();
+if (addAgenda || recurringAdded || schedulesAdded || schedulesClosed) save();
+viewFromHash();
+window.addEventListener('storage',event => {
+  if (event.key !== DB_KEY || !event.newValue) return;
+  const previousNotice = state.role === 'student' ? userNotifications()[0]?.text : null;
+  db = readStore();
+  if (state.role === 'student' && userNotifications()[0]?.text !== previousNotice) state.unread = true;
+  if (state.role === 'admin' && !currentAdmin()) {
+    dismiss();
+    viewFromHash();
+    return;
+  }
+  if (settleRoomAttendance()) save();
+  if (!dialog.open || isStationView()) render(false);
+});
+setInterval(refreshAttendanceWorkflow,1000);
