@@ -349,6 +349,7 @@ function showDialog(title, caption, html) {
 }
 function dismiss() {
   billingBatch = null;
+  pendingRoomGallery = null;
   if (dialog.open) dialog.close();
 }
 function handleControl(e) {
@@ -391,7 +392,10 @@ document.addEventListener('keydown',e => {
   }
 });
 window.addEventListener('pagehide',stopCamera);
-dialog.addEventListener('cancel',() => {billingBatch = null;});
+dialog.addEventListener('cancel',() => {
+  billingBatch = null;
+  pendingRoomGallery = null;
+});
 dialog.addEventListener('click',e => {
   if (e.target !== dialog) return;
   const box = dialog.getBoundingClientRect();

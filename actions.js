@@ -422,7 +422,7 @@ async function readStationGallery(event) {
     try { code = decodeQR(bitmap,bitmap.width,bitmap.height); }
     finally { bitmap.close(); }
     requireInput(code,'QR belum terbaca dari gambar ini.');
-    if (input.isConnected) await acceptStationCode(code);
+    if (input.isConnected) await acceptStationCode(code,'gallery');
   } catch (error) {
     if (!feedback?.isConnected) return;
     feedback.classList.add('error');
@@ -451,7 +451,7 @@ async function startCamera() {
     let last = 0;
     let lastCode;
     function tick(now) {
-      if (now - last > 190 && video.readyState >= 2 && stationSessions().some(stationSessionCanScan)) {
+      if (!dialog.open && now - last > 190 && video.readyState >= 2 && stationSessions().some(stationSessionCanScan)) {
         last = now;
         const code = decodeQR(video,video.videoWidth,video.videoHeight);
         if (code && code !== lastCode) void acceptStationCode(code);
@@ -848,6 +848,7 @@ const managementActions = {
   'attendance-correction':attendanceCorrectionForm,
   'qr-preview':previewQrPlan,
   'qr-stop-preview':stopQrPreview,
+  'confirm-room-gallery':confirmRoomGallery,
   'point-form':pointForm,
   'invoice-bulk-form':() => bulkInvoiceForm(),
   'invoice-bulk-edit':() => bulkInvoiceForm(billingBatch),
