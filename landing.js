@@ -35,7 +35,7 @@ function landingPage() {
         <span class="landing-levels">${icon('graduation-cap')} Untuk siswa SD, SMP, dan SMA/SMK</span>
         <h1>Les sekolah &amp;<br><em>persiapan UTBK</em></h1>
         <p>Di Himawari, siswa bisa bertanya tentang materi yang belum dipahami di sekolah dan latihan soal bersama pengajar.</p>
-        <div class="landing-links">${publicCTA('Daftar siswa baru',enrollmentLink())}<a href="#program">Lihat program ${icon('arrow-down')}</a></div>
+        <div class="landing-links">${publicCTA('Daftar siswa baru',enrollmentLink())}<a href="#demo-qr">Coba QR Demo ${icon('scan-line')}</a></div>
       </div>
       <figure class="landing-figure animate" style="--order:2">
         <img src="./assets/landing-hero.jpg" alt="Dua siswa belajar bersama seorang pengajar" width="1200" height="900" fetchpriority="high">

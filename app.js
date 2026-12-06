@@ -209,11 +209,11 @@ function viewFromHash() {
   const hash = location.hash.slice(1);
   const [route,parameter,subview] = hash.split('/');
   state.stationMode = route === 'attendance' && parameter === 'ruang' && (canEdit() || state.role === 'tutor');
-  if (['','beranda','program','cara-daftar','daftar'].includes(route)) {
+  if (['','beranda','program','cara-daftar','daftar','demo-qr'].includes(route)) {
     const isEnrollment = route === 'daftar';
     const program = isEnrollment ? subjects.find(item => encodeURIComponent(item) === parameter) ?? '' : '';
     if (state.page !== 'enrollment' || program !== state.enrollmentProgram) state.enrollmentReceipt = null;
-    Object.assign(state,{page:isEnrollment ? 'enrollment' : 'landing',section:['program','cara-daftar'].includes(route) ? route : '',
+    Object.assign(state,{page:isEnrollment ? 'enrollment' : route === 'demo-qr' ? 'qr-demo' : 'landing',section:['program','cara-daftar'].includes(route) ? route : '',
       enrollmentProgram:program,sidebar:false,popover:''});
     render(true);
     return;
@@ -289,21 +289,23 @@ function render(full, keepControl) {
     main.replaceChildren();
   }
   const scroll = window.scrollY;
-  const publicPage = state.page === 'landing' || state.page === 'enrollment';
+  const publicPage = ['landing','enrollment','qr-demo'].includes(state.page);
   if (!publicPage && syncWeeklySchedules(['schedule','attendance'].includes(state.page) ? state.date : localToday())) save();
   byId('workspace-shell').hidden = publicPage;
   publicView.hidden = !publicPage;
   document.body.classList.toggle('public-mode',publicPage);
   if (publicPage) {
-    if (state.page !== 'landing' || publicView.dataset.page !== state.page) {
-      publicView.innerHTML = state.page === 'landing' ? landingPage() : enrollmentPage();
+    if (state.page === 'enrollment' || publicView.dataset.page !== state.page) {
+      publicView.innerHTML = state.page === 'landing' ? landingPage() : state.page === 'qr-demo' ? qrReviewPage() : enrollmentPage();
       publicView.dataset.page = state.page;
       icons();
+      if (state.page === 'qr-demo') byId('qr-review-gallery')?.addEventListener('change',readQrReviewGallery);
     }
     if (state.section) byId(state.section)?.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
     else window.scrollTo(0,0);
     return;
   }
+  if (publicView.dataset.page === 'qr-demo') delete publicView.dataset.page;
   const expected = keepControl?.dataset.control;
   const selection = expected === 'q' ? [keepControl.selectionStart,keepControl.selectionEnd] : null;
   refreshChrome();

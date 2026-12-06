@@ -186,7 +186,7 @@ function recordRoomScan(session,code,now = roomNow(session),method = 'camera',co
   recordRoomEntry(session,type,person,time,status,source,preview);
   return {message:name+' · '+status,symbol:'scan-line'};
 }
-function roomQrImage(token) {
+function roomQrImage(token,{name='QR-Absensi-Himawari',alt='QR pribadi untuk perangkat kelas'} = {}) {
   const qr = qrcode(0,'M');
   qr.addData(token);
   qr.make();
@@ -201,8 +201,8 @@ function roomQrImage(token) {
     if (qr.isDark(row,col)) context.fillRect(margin+col*scale,margin+row*scale,scale,scale);
   }
   const png = canvas.toDataURL('image/png');
-  return `<div class="qr-art"><img src="${png}" alt="QR pribadi untuk perangkat kelas"></div>
-    <a class="button small soft" href="${png}" download="QR-Absensi-Himawari.png">${icon('download')} Unduh QR</a>`;
+  return `<div class="qr-art"><img src="${png}" alt="${clean(alt)}"></div>
+    <a class="button small soft" href="${png}" download="${clean(name)}.png">${icon('download')} Unduh QR</a>`;
 }
 function personalQrAvailable(session,type,person,now = roomNow(session)) {
   if (type === 'tutor') return session.tutor === person && roomOpen(session,now) && !tutorSessionEntry(session);
@@ -251,7 +251,7 @@ function personalPanelMarkup(data) {
 }
 function personalQrPanel() {
   return `<section class="panel animate auto-qr-panel" style="--order:1">
-    ${panelHead(state.role === 'tutor' ? 'QR Pengajar' : 'QR Siswa','QR pribadi muncul otomatis saat absensi aktif.')}
+    ${panelHead(state.role === 'tutor' ? 'QR Pengajar' : 'QR Siswa','QR pribadi muncul otomatis saat absensi aktif.',linkButton('Coba QR demo','demo-qr'))}
     <div id="auto-personal-qr" class="panel-body" aria-live="polite">${personalPanelMarkup(personalPanelData())}</div></section>`;
 }
 function updatePersonalPanel() {
@@ -313,7 +313,7 @@ function autoRoomStation() {
         </div>
       </div>
       <div class="panel animate" style="--order:2">
-        ${panelHead('Jadwal Pemindaian','Waktu absensi mengikuti jadwal kelas.')}
+        ${panelHead('Jadwal Pemindaian','Waktu absensi mengikuti jadwal kelas.',linkButton('Coba QR demo','demo-qr'))}
         <div id="room-stats" class="panel-body stack"></div>
       </div>
       ${canEdit() ? '<details class="room-demo"><summary>Simulasi pemindaian</summary><div id="room-demo-actions" class="actions start"></div></details>' : ''}

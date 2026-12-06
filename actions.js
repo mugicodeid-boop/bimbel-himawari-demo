@@ -409,6 +409,17 @@ function decodeQR(source,width,height) {
   const image = ctx.getImageData(0,0,canvas.width,canvas.height);
   return jsQR(image.data,image.width,image.height)?.data;
 }
+async function readQrImage(image) {
+  requireInput(image.type.startsWith('image/') && image.size <= 12_000_000,'Pilih file gambar QR dengan ukuran maksimal 12 MB.');
+  const bitmap = await createImageBitmap(image);
+  try {
+    const code = decodeQR(bitmap,bitmap.width,bitmap.height);
+    requireInput(code,'QR belum terbaca dari gambar ini.');
+    return code;
+  } finally {
+    bitmap.close();
+  }
+}
 async function readStationGallery(event) {
   const input = event.currentTarget;
   const image = input.files?.[0];
@@ -416,12 +427,7 @@ async function readStationGallery(event) {
   if (!image || !isStationView()) return;
   const feedback = byId('room-scan-feedback');
   try {
-    requireInput(image.type.startsWith('image/') && image.size <= 12_000_000,'Pilih file gambar QR dengan ukuran maksimal 12 MB.');
-    const bitmap = await createImageBitmap(image);
-    let code;
-    try { code = decodeQR(bitmap,bitmap.width,bitmap.height); }
-    finally { bitmap.close(); }
-    requireInput(code,'QR belum terbaca dari gambar ini.');
+    const code = await readQrImage(image);
     if (input.isConnected) await acceptStationCode(code,'gallery');
   } catch (error) {
     if (!feedback?.isConnected) return;
@@ -927,6 +933,8 @@ const generalActions = {
   },
   camera:startCamera,
   'room-simulate':simulateRoomScan,
+  'qr-review-confirm':confirmQrReview,
+  'qr-review-reset':resetQrReview,
 };
 function togglePopover(key) {
   state.popover = state.popover === key ? '' : key;
