@@ -697,7 +697,7 @@ td:last-child .button{margin-right:3px}
 .weekly-slot .weekly-time{font-size:10px;color:#315eac}
 .weekly-slot .button{padding:3px 5px;min-height:22px;margin-top:5px;font-size:10px}
 .weekly-slot .chip{font-size:9px;white-space:normal;line-height:1.2}
-.team-nav{display:flex;gap:8px;padding:9px 12px;border-bottom:1px solid var(--line)}
+.team-nav{display:flex;flex-wrap:wrap;gap:8px;padding:9px 12px;border-bottom:1px solid var(--line)}
 .team-nav a{padding:6px 9px;border-radius:7px;color:var(--muted);font-size:12px;font-weight:750;text-decoration:none}
 .team-nav a:hover,.team-nav a[aria-current]{color:var(--blue);background:var(--blue-light)}
 @media(max-width:650px){
@@ -813,3 +813,36 @@ select:disabled{cursor:not-allowed;opacity:.6}
 .workload-grid .table-scroll table{min-width:0}
 .workload-grid th,.workload-grid td{padding-inline:9px}
 .workload-grid .link-button{white-space:normal}
+
+.reference-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px}
+.reference-head>div{display:flex;align-items:center;gap:10px}
+.reference-head h2,.reference-day-heading h3{font-size:16px;color:#19345b}
+.reference-head p,.reference-day-heading span{font-size:12px;color:var(--muted);margin-top:3px}
+.reference-days{padding-inline:12px}
+.reference-content{padding:16px}
+.reference-day-heading{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 12px}
+.reference-note{font-size:12px;color:var(--muted);max-width:72ch;line-height:1.55;margin:6px 0 16px}
+.reference-timeblock{display:grid;grid-template-columns:112px minmax(0,1fr);gap:12px;padding:10px 0;border-top:1px solid var(--line)}
+.reference-time{display:flex;align-items:flex-start;flex-direction:column;gap:4px;padding:5px 3px;color:#173561}
+.reference-time>strong{font-size:14px;white-space:nowrap}
+.reference-entries{display:grid;gap:6px}
+.reference-roster{border:1px solid var(--line);border-radius:9px;background:#fcfdff}
+.reference-roster summary{list-style:none;cursor:pointer;display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;padding:9px 11px;color:#183660}
+.reference-roster summary::-webkit-details-marker{display:none}
+.reference-roster summary>span:not(.chip){font-size:12px}
+.reference-roster summary svg{width:15px;height:15px;margin-inline-start:auto;transition:rotate .18s}
+.reference-roster[open] summary svg{rotate:180deg}
+.reference-roster>div{display:grid;gap:7px;border-top:1px solid var(--line);padding:10px 11px;color:var(--muted)}
+.reference-roster p{font-size:12px;line-height:1.45}
+.reference-roster p strong{display:inline-block;margin-inline-end:10px;color:#273e64}
+.reference-reminder{padding:12px;margin-top:12px;border-radius:9px;background:#eef4ff;color:#233d65}
+.reference-reminder h3{font-size:13px;margin-bottom:5px}
+.reference-reminder p{font-size:12px;line-height:1.5}
+@media(max-width:540px){
+  .reference-days{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+  .reference-days a{text-align:center}
+  .reference-content{padding:12px}
+  .reference-timeblock{grid-template-columns:minmax(0,1fr);gap:4px}
+  .reference-time{flex-direction:row;align-items:center;gap:8px}
+}
+@media(prefers-reduced-motion:reduce){.reference-roster summary svg{transition:none}}

@@ -373,14 +373,14 @@ function signOut() {
 function demoAccountPicker(role) {
   if (state.page !== 'demo-entry' || !selectableDemoAccounts.includes(role)) return;
   const accounts = db[accountLists[role]].filter(person => person.status === 'Aktif');
-  showDialog('Ganti Akun '+roles[role].label,role === 'admin' ? 'Pilih akun Admin yang memiliki akses aktif.' : 'Jadwal dan QR akan mengikuti akun yang dipilih.',
+  showDialog('Pilih akun '+roles[role].label,role === 'admin' ? 'Pilih akun Admin yang memiliki akses aktif.' : 'Jadwal dan QR akan mengikuti akun yang dipilih.',
     '<label class="field"><span>Cari nama</span><input type="search" id="demo-account-search" placeholder="Ketik nama…" autofocus></label>'+
     '<div class="role-list" id="demo-account-results"></div>'+dialogActions(button('Kembali ke pilihan peran','arrow-left','demo')));
   const input = byId('demo-account-search');
   const list = byId('demo-account-results');
   const update = () => {
     const query = input.value.trim().toLowerCase();
-    const matches = accounts.filter(person => person.name.toLowerCase().includes(query)).slice(0,8);
+    const matches = accounts.slice().sort((a,b) => Number(b.id === ZAHRA_TUTOR) - Number(a.id === ZAHRA_TUTOR) || a.name.localeCompare(b.name,'id')).filter(person => person.name.toLowerCase().includes(query)).slice(0,8);
     list.innerHTML = matches.length ? matches.map(person =>
       `<button class="role-card" type="button" data-action="demo-account" data-key="${role}/${clean(person.id)}">
         ${tile(roles[role].icon)}<span><strong>${clean(person.name)}</strong><small>${clean(role === 'student' ? person.grade : role === 'admin' ? person.email : subjectsForTutor(person).join(' · '))}</small></span>
@@ -559,7 +559,7 @@ async function startCamera() {
 }
 
 function downloadBackup() {
-  const file = new Blob([JSON.stringify({version:1,data:db},null,2)],{type:'application/json'});
+  const file = new Blob([JSON.stringify({version:1,data:db})],{type:'application/json'});
   const url = URL.createObjectURL(file);
   const anchor = document.createElement('a');
   anchor.href=url;
@@ -914,7 +914,6 @@ const managementForms = {
   'class-plan-publish':publishClassPlan,
   'class-settings':submitClassSettings,
   'class-admit':submitClassAdmission,
-  'class-demo':loadClassScaleDemo,
   'move-source':data => studentMoveForm(data.session),
   'move-student':submitStudentMove,
   roster:submitSessionRoster,
@@ -987,7 +986,6 @@ const managementActions = {
       classPlanForm(form.dataset.key,draft);
     }
   },
-  'class-demo':classDemoDialog,
   'student-form':key => studentForm(pick('students',key)),
   'student-detail':key => studentDetail(pick('students',key)),
   'place-student':placeStudentForm,
@@ -1047,6 +1045,7 @@ const managementActions = {
   reset:() => {
     db = addAgendaExamples(demoSeed());
     addWeeklyDemoClasses(db);
+    addCampusDemo(db);
     syncWeeklySchedules();
     initializeQrSchedules(db);
     state.reportStudent = db.students[0].id;

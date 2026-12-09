@@ -74,7 +74,7 @@ const currentAdmin = () => {
 };
 const canEdit = () => isOwner() || state.role === 'admin' && Boolean(currentAdmin());
 const accountLists = {admin:'admins',student:'students',tutor:'tutors'};
-const selectableDemoAccounts = ['admin','student'];
+const selectableDemoAccounts = ['admin','tutor','student'];
 const actorName = () => accountLists[state.role] ? showName(accountLists[state.role],currentActor()) : roles[state.role].name;
 const pageLabel = key => roles[state.role].nav.find(([page]) => page === key)?.[1] ?? pageCatalog[key].label;
 const currentActor = () => {
@@ -249,6 +249,7 @@ function viewFromHash() {
   const tabLink = permitted && canEdit() && page === 'schedule' && ['changes','covers','extras'].includes(parameter) ? parameter :
     permitted && page === 'schedule' && (parameter === 'hari-ini' || agendaLink && subview === 'room' && canEdit()) ? 'daily' :
     permitted && canEdit() && page === 'schedule' && parameter === 'beban' ? 'workload' :
+    permitted && page === 'schedule' && parameter === 'referensi' && canViewZahraReference() ? 'reference' :
     permitted && page === 'workflows' && ['daily','monthly'].includes(parameter) ? parameter :
     permitted && page === 'class-team' && parameter === 'pengajar' ? 'team' : '';
   const teamTutor = permitted && page === 'schedule' && (canEdit() || state.role === 'tutor') && parameter === 'tim' &&
@@ -273,6 +274,7 @@ function viewFromHash() {
       classScope:page === 'classes' && operationalLink ? parameter : '',
       admissionAssignee:page === 'admissions' && parameter === 'assigned' ? (subview || currentActor()) : '',
       scheduleWorkload:page === 'schedule' && parameter === 'beban',
+      referenceDay:tabLink === 'reference' && /^[0-5]$/.test(subview) ? Number(subview) : 0,
       adminActivity:page === 'settings' && parameter === 'activity' ? (subview || 'all') : '',
       agendaTutor:'',agendaLevel:'',agendaRoom:linkedRoom ? roomKey(linkedRoom.room) : '',agendaShift:'',agendaGroup:linkedRoom ? 'room' : '',
       studentProgram:'',studentLevel:'',studentClass:'',attendanceFocus:page === 'attendance' && ['review','active'].includes(subview) && canEdit() ? subview : '',
@@ -445,10 +447,11 @@ dialog.addEventListener('click',e => {
 const addAgenda = !db.agendaExampleAdded;
 addAgendaExamples(db);
 const sampleClassesAdded = addWeeklyDemoClasses(db);
+const campusAdded = addCampusDemo(db);
 const recurringAdded = syncWeeklySchedules();
 const schedulesAdded = initializeQrSchedules(db);
 const schedulesClosed = settleRoomAttendance();
-if (addAgenda || sampleClassesAdded || recurringAdded || schedulesAdded || schedulesClosed) save();
+if (addAgenda || sampleClassesAdded || campusAdded || recurringAdded || schedulesAdded || schedulesClosed) save();
 viewFromHash();
 window.addEventListener('storage',event => {
   if (event.key !== DB_KEY || !event.newValue) return;

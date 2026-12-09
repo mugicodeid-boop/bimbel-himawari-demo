@@ -33,7 +33,7 @@ function weeklyAgenda() {
       <input type="date" class="select-button small" data-control="date" aria-label="Pilih minggu jadwal" value="${state.date}" max="${addDays(today,364)}">
       ${button('','chevron-right','week','small','data-key="7" aria-label="Minggu berikutnya"')}
       ${button('Minggu ini','calendar-days','choose-date','small',`data-key="${today}"`)}
-      ${shiftControl}
+      ${canEdit() ? '' : shiftControl}
     </div></div>
     <div class="weekly-grid" aria-label="Kalender Mingguan">${days.map(day => {
       const sessions = perDay.get(day);
@@ -83,7 +83,8 @@ function classTeamPage() {
       ${dataRows(peers,['Pengajar','Program','Minggu ini','Aksi'],(person,index) => [
         personCell(person.name,person.id === currentActor() ? 'Akun saya' : '',index),clean(subjectsForTutor(person).join(' · ')),
         chip((totals.get(person.id) ?? 0)+' sesi','blue'),
-        linkButton('Lihat jadwal',person.id === currentActor() && !canEdit() ? 'schedule' : 'schedule/tim/'+encodeURIComponent(person.id)),
+        linkButton('Lihat jadwal',person.id === currentActor() && !canEdit() ? 'schedule' : 'schedule/tim/'+encodeURIComponent(person.id))+
+          (person.id === ZAHRA_TUTOR && canViewZahraReference() ? ' '+linkButton('Referensi','schedule/referensi') : ''),
       ])}</section>`;
   }
   const byClass = new Map();

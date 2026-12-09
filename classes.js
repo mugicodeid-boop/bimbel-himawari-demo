@@ -23,7 +23,6 @@ const classTutorNames = group => [...new Set([group.tutor,...(group.pattern ?? [
 function classLanding() {
   const groups = db.classes ?? [];
   const upcoming = upcomingClassSessions();
-  const canLoadSample = !db.scaleDemoLoaded && db.students.length < 500;
   const matching = groups.filter(group => queryMatches(group.name,group.subject,group.level,classTutorNames(group)) &&
     (!state.filter || group.level === state.filter) &&
     (state.classScope !== 'needs-schedule' || needsClassSchedule(group,upcoming)));
@@ -41,10 +40,8 @@ function classLanding() {
             next ? clean(datedSession(next))+' WIB' : 'Belum dijadwalkan',
           openButton(needsClassSchedule(group,upcoming) ? 'Atur jadwal' : 'Kelola kelas',needsClassSchedule(group,upcoming) ? 'class-plan' : 'class-detail',group.id)];
       }) : `<div class="class-empty">${empty('Belum ada kelas','Buat kelas pertama untuk menyimpan peserta dan jadwal bersama.')}
-        ${button('Buat kelas','plus','class-form','primary')}
-        ${canLoadSample ? button('Muat contoh 500 siswa','users-round','class-demo','soft') : ''}</div>`}
-    </section>
-    ${groups.length && canLoadSample ? `<div class="class-demo-footer">${button('Muat contoh 500 siswa','users-round','class-demo','small')}</div>` : ''}`;
+        ${button('Buat kelas','plus','class-form','primary')}</div>`}
+    </section>`;
 }
 function classSummaryCards(groups,upcoming) {
   const enrolled = new Set(groups.flatMap(group => group.students)).size;
@@ -364,69 +361,6 @@ function validClasses(data) {
     (!group.pattern || Array.isArray(group.pattern) && group.pattern.length === 2 && group.pattern.every(slot =>
       matchesShape(slot,{day:'n',start:'s',shift:'s',room:'s'}) && slot.day >= 0 && slot.day <= 6 && shifts.includes(slot.shift) && validSessionTime(slot.start) &&
       (slot.tutor === undefined || data.tutors.some(tutor => tutor.id === slot.tutor)))));
-}
-
-function classDemoDialog() {
-  const missing = 500 - db.students.length;
-  formDialog('Muat Contoh 500 Siswa','Coba pencarian, jadwal, dan absensi dengan data fiktif.','class-demo','',{
-    label:'Muat data contoh',before:`<p>Demo menambahkan ${missing} siswa beserta kelas dan pola jadwal mingguan. Data yang sudah ada tetap tersimpan.</p>`,
-  });
-}
-function demoClassSizes(count,target) {
-  if (!count) return [];
-  const groups = Math.max(1,Math.round(count/target));
-  const base = Math.floor(count/groups);
-  return Array.from({length:groups},(_,index) => base + Number(index < count%groups));
-}
-function loadClassScaleDemo() {
-  const missing = 500 - db.students.length;
-  requireInput(!db.scaleDemoLoaded && missing > 0,'Data skala demo sudah tersedia.');
-  const utbk = Math.round(missing*0.11);
-  const groups = [], students = [], sessions = [];
-  const date = localToday();
-  const monday = weekStart(addDays(date,7));
-  const tracks = [
-    ['SD','5 SD','Matematika'],['SMP','8 SMP','Matematika'],['SMA/SMK','11 SMA','Bahasa Inggris'],
-    ['SD','6 SD','Bahasa Inggris'],['SMP','9 SMP','IPA'],['SMA/SMK','11 SMK','Matematika'],
-  ];
-  const sizes = [...demoClassSizes(missing-utbk,11),...demoClassSizes(utbk,5)];
-  const tutors = Array.from({length:Math.min(8,sizes.length)},(_,index) => ({
-    id:id(),name:'Pengajar Contoh '+(index+1),subject:subjects[0],subjects:[...subjects],position:'Tutor',
-    started:index%2 ? '2023-02-01' : '2025-06-01',status:'Aktif',contact:'—',availability:'Ikuti jadwal kelas contoh',
-  }));
-  const first = ['Adel','Adit','Aksa','Anisa','Arka','Aulia','Bayu','Damar','Dewi','Elin','Faris','Hana','Irfan','Kayla','Laras','Mira','Nara','Nisa','Rafi','Rara','Rizki','Safa','Tara','Yoga'];
-  const last = ['Pratama','Lestari','Wijaya','Ananda','Kusuma','Permata','Saputra','Wibowo','Hidayat','Safitri','Nugraha','Putri','Utami','Pramesti','Raharja','Ramadhan','Santoso','Pertiwi','Maulana','Nirmala','Cahyani'];
-  let regularLeft = missing-utbk;
-  for (const [index,size] of sizes.entries()) {
-    const [level,grade,subject] = regularLeft > 0 ? tracks[index%tracks.length] : ['UTBK','12 SMA','Persiapan UTBK'];
-    if (regularLeft > 0) regularLeft -= size;
-    const roomIndex = index%tutors.length;
-    const wave = Math.floor(index/tutors.length);
-    const start = ['09:00','12:00','18:30'][wave%3];
-    const shift = wave%3 === 2 ? 'Malam' : 'Siang';
-    const room = 'Ruang Contoh '+(roomIndex+1);
-    const day = Math.floor(wave/3);
-    const pattern = [day,day+3].map(value => ({day:value,start,shift,room}));
-    const group = {id:id(),name:subject+' '+level+' · Contoh '+String(index+1).padStart(2,'0'),
-      subject,level,tutor:tutors[roomIndex].id,capacity:classCapacity(level),students:[],pattern,
-      weekly:{from:monday,through:weeklyHorizon(monday)}};
-    for (let i=0;i<size;i++) {
-      const number = students.length;
-      const name = first[number%first.length]+' '+last[Math.floor(number/first.length)];
-      const student = {id:id(),name,grade,program:subject,programs:[subject],parent:'Wali '+name,school:'Sekolah Contoh',
-        contact:'—',joined:date,status:'Aktif'};
-      students.push(student);
-      group.students.push(student.id);
-    }
-    groups.push(group);
-    sessions.push(...createClassSlots(group,monday,CLASS_PREVIEW_WEEKS,pattern).map(session => ({...session,id:id(),attendancePlan:newQrPlan()})));
-  }
-  db.students.push(...students);
-  db.tutors.push(...tutors);
-  db.sessions.push(...sessions);
-  (db.classes ??= []).push(...groups);
-  db.scaleDemoLoaded = true;
-  auditAndRender('Data contoh siap. Total '+db.students.length+' siswa.','calendar-days');
 }
 
 function addWeeklyDemoClasses(data) {

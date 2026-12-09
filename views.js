@@ -157,6 +157,7 @@ function tutors() {
   </section>`;
 }
 function schedule() {
+  if (state.tab === 'reference' && canViewZahraReference()) return zahraReferencePage();
   const teammate = state.teamTutor;
   const tabs = [['','Mingguan'],['daily','Harian']];
   if (canEdit()) tabs.push(['workload','Beban mingguan'],['changes','Reschedule'],['covers','Pengajar pengganti'],['extras','Extra jam']);
@@ -179,9 +180,11 @@ function schedule() {
     rows = state.tab === 'daily' && !teammate ? agendaPanel() : weeklyAgenda();
   }
   const create = state.tab === 'extras' ? button('Catat extra jam','plus','extra-select','primary') : state.tab === 'covers' ? button('Tunjuk pengganti','plus','cover-select','primary') : state.tab === 'changes' ? button('Ubah jadwal pertemuan','calendar-clock','move-select')+button('Pindah sesi siswa','repeat-2','move-student-form','primary') : button('Tambah sesi lepas','plus','session-form')+'<a class="button primary" href="#classes">'+icon('panels-top-left')+' Kelola kelas</a>';
-  const heading = canEdit() && !teammate ? pageTitle('Jadwal kelas','Lihat agenda, pembagian pengajar dan ruang, serta perubahan jadwal.',create) :
+  const heading = canEdit() && !teammate ? pageTitle('Jadwal kelas','Lihat agenda, pembagian pengajar dan ruang, serta perubahan jadwal.',create+
+      workspaceLink('Referensi Miss Zahra','schedule/referensi','book-open')) :
     teammate ? pageTitle('Jadwal Tim',clean(showName('tutors',teammate)),workspaceLink('Kembali ke tim','class-team/pengajar','arrow-left')) :
-    pageTitle(state.role === 'tutor' ? 'Jadwal Mengajar' : 'Jadwal Saya',state.role === 'tutor' ? 'Kalender pertemuan yang ditugaskan ke akunmu.' : 'Kalender kelas yang kamu ikuti.');
+    pageTitle(state.role === 'tutor' ? 'Jadwal Mengajar' : 'Jadwal Saya',state.role === 'tutor' ? 'Kalender pertemuan yang ditugaskan ke akunmu.' : 'Kalender kelas yang kamu ikuti.',
+      state.role === 'tutor' && canViewZahraReference() ? workspaceLink('Referensi Miss Zahra','schedule/referensi','book-open') : '');
   return heading+`<section class="panel animate" style="--order:1">${histories}${state.tab === 'extras' ? toolbar('',periodControl(db.extras)) : ''}${rows}</section>`;
 }
 
