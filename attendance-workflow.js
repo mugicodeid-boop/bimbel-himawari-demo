@@ -23,7 +23,7 @@ function weekSessions(date,pool = db.sessions) {
   return pool.filter(item => item.date >= first && item.date <= last);
 }
 function weeklyStudentBookings(student,date) {
-  return weekSessions(date).filter(item => activeRoster(item).includes(student));
+  return weekSessions(date).filter(item => !item.cancellation && activeRoster(item).includes(student));
 }
 
 const sessionTimes = session => ({
@@ -37,6 +37,7 @@ function newQrPlan(before = 10,after = 20) {
   return {key:id(),before,after,settled:false};
 }
 function roomGate(session) {
+  if (session.cancellation) return null;
   const plan = session.attendancePlan;
   if (!plan) return session.roomCheckin ?? null;
   const {start,end} = sessionTimes(session);
@@ -51,6 +52,7 @@ function roomOpen(session,now = roomNow(session)) {
   return Boolean(room && !room.settled && now >= room.opened && now < room.until);
 }
 function roomSessionState(session) {
+  if (session.cancellation) return 'Dibatalkan';
   if (roomOpen(session)) return 'Absensi dibuka';
   const gate = roomGate(session);
   return gate?.settled || gate && roomNow(session) >= gate.until || !gate && finishedSession(session) ? 'Absensi ditutup' : 'Terjadwal';
@@ -89,7 +91,7 @@ function initializeQrSchedules(data,now = Date.now()) {
   return changed;
 }
 function recordRoomEntry(session,type,person,time,status,source,preview = false) {
-  upsert(db.attendance,'',{type,person,session:session.id,date:session.date,time,status,source,corrections:[],...(preview ? {preview} : {})});
+  return upsert(db.attendance,'',{type,person,session:session.id,date:session.date,time,status,source,corrections:[],...(preview ? {preview} : {})});
 }
 function clearQrPreview(session) {
   delete session.attendancePlan.previewStarted;
@@ -98,6 +100,7 @@ function clearQrPreview(session) {
 function settleRoomAttendance(now = Date.now()) {
   let changed = false;
   for (const session of db.sessions) {
+    if (session.cancellation) continue;
     const room = roomGate(session);
     if (session.attendancePlan?.previewStarted) {
       if (roomNow(session,now) < room.until && now < room.opened) continue;
@@ -128,6 +131,7 @@ function extraScanWindow(session,move,now) {
   return now >= expected && now < expected+ROOM_WINDOW_MS;
 }
 function classDelivered(session) {
+  if (session.cancellation) return false;
   const tutor = tutorSessionEntry(session);
   return wasPresent(tutor) && !tutor.preview && (!session.attendancePlan ||
     activeRoster(session).some(student => {
@@ -202,6 +206,7 @@ function roomQrImage(token,{name='QR-Absensi-Himawari',alt='QR pribadi untuk abs
     <a class="button small soft" href="${png}" download="${clean(name)}.png">${icon('download')} Unduh QR</a>`;
 }
 function personalQrAvailable(session,type,person,now = roomNow(session)) {
+  if (session.cancellation) return false;
   if (type === 'tutor') return session.tutor === person && roomOpen(session,now) && !tutorSessionEntry(session);
   if (!activeRoster(session).includes(person)) return false;
   const existing = studentSessionEntry(session,person);
@@ -302,7 +307,7 @@ function submitQrPlan(data,key) {
   auditAndRender('Jadwal QR pengajar dan siswa diperbarui.','calendar-days');
 }
 function canMoveStudent(session,student) {
-  return activeRoster(session).includes(student) && !roomOpen(session) && !wasPresent(studentSessionEntry(session,student));
+  return !session.cancellation && activeRoster(session).includes(student) && !roomOpen(session) && !wasPresent(studentSessionEntry(session,student));
 }
 function replacementSlots(origin) {
   return db.sessions.filter(item => item.subject === origin.subject && item.id !== origin.id &&
@@ -350,7 +355,7 @@ function studentMoveIssue(origin,target,student) {
   if (minutes && db.payroll[target.date.slice(0,7)]) return 'Penggajian periode sesi pengganti sudah final.';
   if (startMinute(target.end)+minutes >= 1440) return 'Extra jam harus selesai di tanggal pengganti yang sama.';
   const checkTarget = {...target,end:extendedEnd(target,minutes)};
-  if (db.sessions.some(other => ![origin.id,target.id].includes(other.id) && other.date === target.date &&
+  if (db.sessions.some(other => !other.cancellation && ![origin.id,target.id].includes(other.id) && other.date === target.date &&
     timesOverlap(withExtensions(other),checkTarget) &&
     (activeRoster(other).includes(student) || minutes > 0 && (other.tutor === target.tutor || roomKey(other.room) === roomKey(target.room))))) {
     return 'Sesi pengganti atau extra jam bentrok dengan jadwal siswa, tutor, atau ruang.';
@@ -390,6 +395,7 @@ function validAttendanceExtensions(data) {
     data.moves.every(item => matchesShape(item,{id:'s',student:'s',from:'s',to:'s',minutes:'n',reason:'s',approvedBy:'s',date:'d',
       sourceDate:'d',targetDate:'d',before:'s',after:'s'}) && item.minutes >= 0 && item.minutes <= 600 && (item.combined === undefined || typeof item.combined === 'boolean'))) &&
     data.sessions.every(item => (item.classId === undefined || data.classes?.some(group => group.id === item.classId)) && (item.level === undefined || sessionLevels.includes(item.level)) && (item.shift === undefined || shifts.includes(item.shift)) && (item.students === undefined || Array.isArray(item.students) && item.students.every(student => typeof student === 'string')) &&
+      (item.cancellation === undefined || matchesShape(item.cancellation,{reason:'s',by:'s',date:'d'})) &&
       (item.roomCheckin === undefined || matchesShape(item.roomCheckin,{opened:'n',until:'n',key:'s',settled:'b'})) &&
       (item.attendancePlan === undefined || matchesShape(item.attendancePlan,{key:'s',before:'n',after:'n',settled:'b'}) &&
         item.attendancePlan.before >= 0 && item.attendancePlan.before <= 180 && item.attendancePlan.after >= 1 && item.attendancePlan.after <= 180 &&

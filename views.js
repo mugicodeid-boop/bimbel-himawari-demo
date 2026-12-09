@@ -1,4 +1,4 @@
-const attendanceStatuses = ['Hadir','Terlambat','Izin','Alpa'];
+const attendanceStatuses = ['Hadir','Terlambat','Izin','Sakit','Alpa'];
 const isInPeriod = item => (item.period || item.date).startsWith(state.period);
 const sessionsForRole = () => {
   const person = currentActor();
@@ -19,7 +19,7 @@ const classColor = subject => ({'Bahasa Inggris':'t-violet','IPA':'t-green','Cal
 const studentRecord = item => showName('students',item.student);
 function nextScheduledSession() {
   const person = currentActor();
-  return sessionsForRole().filter(item => item.date > localToday() &&
+  return sessionsForRole().filter(item => !item.cancellation && item.date > localToday() &&
     (state.role !== 'student' || !isMovedOut(item,person))).sort(bySchedule)[0];
 }
 function scheduleCards(items) {
@@ -51,8 +51,8 @@ function studentDashboard() {
   const period = today.slice(0,7);
   const sessions = todaySessions();
   const person = currentActor();
-  const featured = personalPanelData().active[0] ?? sessions.find(item => sessionTimes(item).end >= Date.now()) ?? nextScheduledSession() ?? sessions.at(-1);
-  const future = sessionsForRole().filter(item => item !== featured && item.date >= today && sessionTimes(item).end >= Date.now() &&
+  const featured = personalPanelData().active[0] ?? sessions.find(item => !item.cancellation && sessionTimes(item).end >= Date.now()) ?? nextScheduledSession() ?? sessions.at(-1);
+  const future = sessionsForRole().filter(item => !item.cancellation && item !== featured && item.date >= today && sessionTimes(item).end >= Date.now() &&
     !isMovedOut(item,person)).sort(bySchedule).slice(0,4);
   const open = myInvoices().filter(item => moneyPaid(item) < item.total).sort((a,b) => a.due.localeCompare(b.due));
   const move = db.moves.find(item => item.student === person && item.targetDate >= today);
@@ -327,6 +327,7 @@ function getReport() {
   };
 }
 function reports() {
+  if (state.page === 'reports' && isOwner()) return ownerReportsPage();
   const report = getReport();
   if (!report) return unavailableAccount();
   const parent = state.page === 'parent-reports';

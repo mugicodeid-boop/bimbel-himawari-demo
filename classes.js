@@ -29,7 +29,7 @@ const classSlotDays = [[0,'Senin'],[1,'Selasa'],[2,'Rabu'],[3,'Kamis'],[4,'Jumat
 function upcomingClassSessions() {
   const upcoming = new Map();
   for (const session of db.sessions) {
-    if (!session.classId || sessionTimes(session).end <= Date.now()) continue;
+    if (session.cancellation || !session.classId || sessionTimes(session).end <= Date.now()) continue;
     const current = upcoming.get(session.classId);
     if (!current || bySchedule(session,current) < 0) upcoming.set(session.classId,session);
   }

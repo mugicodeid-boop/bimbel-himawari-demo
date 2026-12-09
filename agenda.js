@@ -148,6 +148,7 @@ function addAgendaExamples(data) {
   return data;
 }
 function agendaQrStatus(session) {
+  if (session.cancellation) return 'Dibatalkan';
   return !roomGate(session) && sessionTimes(session).end < Date.now() && !finishedSession(session) ?
     'QR tidak tercatat' : roomSessionState(session);
 }
@@ -299,6 +300,9 @@ function sessionAttendanceDetail(session) {
   if (!canViewClassAttendance(session)) return;
   const editable = canEdit();
   const {tutor,roster,scanned,active} = attendanceSnapshot(session);
+  if (session.cancellation) {
+    return showDialog('Pertemuan dibatalkan',clean(session.title),definition([['Alasan',session.cancellation.reason]])+dialogActions());
+  }
   if (editable) roster.sort((a,b) => newestCorrection(a.entry,b.entry));
   const qr = roomGate(session);
   const scanLabel = entry => entry?.time && entry.time !== '—' ? clean(entry.time)+' WIB' : '—';
@@ -312,5 +316,6 @@ function sessionAttendanceDetail(session) {
       [[clean(showName('tutors',session.tutor)),chip(tutor?.status ?? 'Belum scan'),scanLabel(tutor),...(editable ? [correction(tutor)] : [])]])+
     `<h3 class="dialog-subheading">Siswa · ${scanned}/${active.length} hadir</h3>`+
     table(['Siswa','Status','Jam scan',...(editable ? ['Aksi'] : [])],roster.map(({person,entry,status}) =>
-      [clean(showName('students',person)),chip(status),scanLabel(entry),...(editable ? [correction(entry)] : [])]))+dialogActions());
+      [clean(showName('students',person)),chip(status),scanLabel(entry),...(editable ? [entry ? correction(entry) :
+        openButton('Catat izin','student-leave',session.id+'/'+person)] : [])]))+dialogActions());
 }

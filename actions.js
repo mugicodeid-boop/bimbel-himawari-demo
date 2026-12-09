@@ -293,7 +293,7 @@ function sessionForm(item, moving = false) {
 const validSessionTime = value => /^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/.test(value);
 const timesOverlap = (a,b) => a.start < b.end && a.end > b.start;
 const finishedSession = session => Boolean(roomGate(session)?.settled) || classDelivered(session);
-const attendanceStarted = session => Boolean(session.roomCheckin || roomGate(session)?.settled ||
+const attendanceStarted = session => Boolean(session.cancellation || session.roomCheckin || roomGate(session)?.settled ||
   session.attendancePlan && Date.now() >= roomGate(session).opened ||
   db.attendance.some(item => item.session === session.id && item.date === session.date && wasPresent(item)));
 const sessionLocked = session => attendanceStarted(session) || db.moves.some(move => [move.from,move.to].includes(session.id));
@@ -306,14 +306,14 @@ function sessionDetail(session) {
   let actions = '';
   if (canEdit()) {
     actions += openButton('Lihat absensi kelas','session-attendance',key);
-    if (!sessionLocked(session)) actions += openButton('Ubah jadwal pertemuan','move-form',key);
+    if (!sessionLocked(session)) actions += openButton('Ubah jadwal pertemuan','move-form',key)+openButton('Batalkan pertemuan','cancel-session',key);
     if (session.classId) actions += openButton('Kelola kelas','class-detail',session.classId);
     else if (!sessionLocked(session)) actions += openButton('Peserta','roster-form',key);
     if (!attendanceStarted(session)) actions += openButton('Atur QR','qr-plan-form',key)+openButton('Tutor pengganti','cover-form',key);
     if (roster.some(student => canMoveStudent(session,student))) actions += openButton('Pindah sesi siswa','move-student-form',key);
-    if (roster.length) actions += openButton('Catat extra jam','extra-form',key);
+    if (roster.length && !session.cancellation) actions += openButton('Catat extra jam','extra-form',key);
   } else if (state.role === 'tutor' || state.role === 'student' && !moved) {
-    actions = openButton('QR & scan absensi','personal-qr',key);
+    actions = session.cancellation ? '' : openButton('QR & scan absensi','personal-qr',key);
     if (state.role === 'tutor') actions += openButton('Lihat anggota','class-members',key)+openButton('Kehadiran kelas','session-attendance',key);
     if (state.role === 'student' && canMoveStudent(session,person)) actions += openButton('Ganti jadwal','self-move-form',key);
   }
@@ -321,9 +321,24 @@ function sessionDetail(session) {
   const gate = roomGate(session);
   showDialog(clean(session.title),datedSession(session)+' WIB',
     definition([['Program',session.subject],['Jenjang',sessionLevel(session) || 'Belum diatur'],['Shift',sessionShift(session)],['Durasi reguler',regularSessionMinutes(session)+' menit'],['Siswa',state.role === 'student' ? showName('students',person) : roster.map(student => showName('students',student)).join(', ') || '—'],
-      ['Tutor',showName('tutors',session.tutor)],['Ruang',session.room],['Status absensi',moved ? RESCHEDULED : agendaQrStatus(session)],
+      ['Tutor',showName('tutors',session.tutor)],['Ruang',session.room],
+      ...(session.cancellation ? [['Alasan pembatalan',session.cancellation.reason]] : []),['Status absensi',moved ? RESCHEDULED : agendaQrStatus(session)],
       ...(gate && !moved ? [['Waktu QR aktif',windowLabel(gate.opened)+' – '+windowLabel(gate.until)]] : []),
       ...(move?.minutes ? [['Extra terjadwal',move.minutes+' menit'],['Durasi total',(regularSessionMinutes(session)+move.minutes)+' menit'],['Selesai',extendedEnd(session,move.minutes)+' WIB']] : [])])+dialogActions(actions));
+}
+function cancelSessionForm(key) {
+  const session = getSession(key);
+  if (!session || sessionLocked(session)) return;
+  formDialog('Batalkan pertemuan',clean(session.title)+' · '+datedSession(session),'cancel-session',
+    notesField('reason','Alasan pembatalan'),{key,label:'Simpan pembatalan',before:'<p>Status Dibatalkan akan muncul di jadwal peserta dan laporan bulanan.</p>'});
+}
+function submitSessionCancellation(data,key) {
+  const session = getSession(key);
+  requireInput(session && !sessionLocked(session) && data.reason,'Pertemuan belum dapat dibatalkan. Periksa jadwal dan alasan.');
+  if (session.attendancePlan?.previewStarted) clearQrPreview(session);
+  session.cancellation = {reason:data.reason,by:actorName(),date:localToday()};
+  notify(session,'Pertemuan '+session.title+' pada '+datedSession(session)+' dibatalkan.');
+  auditAndRender('Pertemuan dibatalkan.','calendar-days');
 }
 function selectSession(operation) {
   const accepts = {extra:item => activeRoster(item).length,cover:item => !attendanceStarted(item),move:item => !sessionLocked(item)};
@@ -336,17 +351,55 @@ function coverForm(session) {
   if (!session) return;
   if (attendanceStarted(session)) return toast('Jadwal sesi sudah terkunci karena absensi sudah dibuka.',true);
   const tutors = tutorOptions(session.subject,true).filter(([key]) => key !== session.tutor &&
-    !db.sessions.some(other => other.tutor === key && other.date === session.date && timesOverlap(session,other)));
+    !db.sessions.some(other => !other.cancellation && other.tutor === key && other.date === session.date && timesOverlap(session,other)));
   formDialog('Tunjuk Tutor Pengganti',clean(session.title)+' · '+datedSession(session),'cover',
     selectField('substitute','Tutor pengganti',[['','Pilih tutor'],...tutors])+notesField('reason','Alasan pergantian'),
     {key:session.id,before:tutors.length ? '' : '<div class="inline-note">Belum ada tutor lain untuk mata pelajaran ini yang tersedia pada jam sesi.</div>'});
 }
 function extraForm(session) {
-  if (!session) return;
+  if (!session || session.cancellation) return;
   const roster = activeRoster(session);
   formDialog('Catat Extra Jam',clean(session.title)+' · '+datedSession(session),'extra',
     selectField('student','Siswa',roster.map(student => [student,showName('students',student)]))+numberField('minutes','Durasi (menit)',30,1,600)+numberField('bill','Tambahan tagihan (Rp)',0,0)+notesField('reason','Alasan tambahan waktu'),
     {key:session.id});
+}
+const leaveTypes = ['Sakit','Keperluan keluarga','Keperluan sekolah','Izin lainnya'];
+function leaveTypeFor(status,selected) {
+  if (status === 'Sakit') return 'Sakit';
+  return leaveTypes.includes(selected) && selected !== 'Sakit' ? selected : 'Izin lainnya';
+}
+function leaveFields(chosen) {
+  return selectField('leaveType','Jenis izin',[['','Pilih jenis izin'],...leaveTypes.filter(item => item !== 'Sakit')],chosen,true);
+}
+function bindLeaveType() {
+  const {status,leaveType} = dialog.querySelector('form').elements;
+  const update = () => {
+    const applies = status.value === 'Izin';
+    leaveType.disabled = !applies;
+    leaveType.closest('label').hidden = !applies;
+  };
+  status.addEventListener('change',update);
+  update();
+}
+function studentLeaveForm(key) {
+  const [sessionId,person] = key.split('/');
+  const session = getSession(sessionId);
+  if (!session || session.cancellation || !activeRoster(session).includes(person) || studentSessionEntry(session,person)) return;
+  formDialog('Catat izin siswa',clean(showName('students',person))+' · '+clean(session.title),'student-leave',
+    selectField('status','Status',['Izin','Sakit'])+leaveFields('')+notesField('reason','Keterangan'),
+    {key,label:'Simpan izin'});
+  bindLeaveType();
+}
+function submitStudentLeave(data,key) {
+  const [sessionId,person] = key.split('/');
+  const session = getSession(sessionId);
+  requireInput(session && !session.cancellation && activeRoster(session).includes(person) && !studentSessionEntry(session,person),
+    'Pertemuan ini sudah punya catatan untuk siswa tersebut. Buka Koreksi untuk memperbaruinya.');
+  requireInput(['Izin','Sakit'].includes(data.status) && data.reason,'Pilih jenis izin dan isi keterangannya.');
+  const entry = recordRoomEntry(session,'student',person,'—',data.status,'Catatan admin');
+  Object.assign(entry,{leaveType:leaveTypeFor(data.status,data.leaveType),leaveReason:data.reason,leaveBy:actorName(),correctedAt:Date.now()});
+  auditAndRender('Izin siswa dicatat.','scan-line');
+  sessionAttendanceDetail(session);
 }
 function attendanceCorrectionForm(key,buttonEl) {
   const item = db.attendance.find(entry => entry.id === key && entry.status !== RESCHEDULED);
@@ -356,19 +409,25 @@ function attendanceCorrectionForm(key,buttonEl) {
     [formatDate(correction.date)+' · '+correction.admin,correction.before+' → '+correction.after+' · '+correction.reason])) : '';
   formDialog('Koreksi Absensi',clean(name)+' · '+formatDate(item.date),'attendance-correction',
     selectField('status','Status yang benar',attendanceStatuses,item.status)+
+    (item.type === 'student' ? leaveFields(item.leaveType) : '')+
     textField('time','Jam hadir (WIB)',item.time === '—' ? '' : item.time,{type:'time',optional:true})+
     notesField('reason','Alasan koreksi'),{key,label:'Simpan koreksi',before:
       (buttonEl?.hasAttribute('data-class-attendance') ? '<input type="hidden" name="returnToClass" value="1">' : '')+
       definition([['Status saat ini',item.status],['Sumber catatan',item.source]])+log});
+  if (item.type === 'student') bindLeaveType();
 }
 function submitAttendanceCorrection(data,key) {
   const item = db.attendance.find(entry => entry.id === key && entry.status !== RESCHEDULED);
   requireInput(item && attendanceStatuses.includes(data.status) && data.reason,'Lengkapi status dan alasan koreksi.');
   const attendanceTime = wasPresent(data) ? data.time : '—';
   requireInput(!wasPresent(data) || /^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/.test(attendanceTime),'Isi jam hadir yang benar.');
-  requireInput(item.status !== data.status || item.time !== attendanceTime,'Ubah status atau jam sebelum menyimpan koreksi.');
+  const leave = item.type === 'student' && ['Izin','Sakit'].includes(data.status);
+  const kind = leave ? leaveTypeFor(data.status,data.leaveType) : '';
+  requireInput(item.status !== data.status || item.time !== attendanceTime || leave && (item.leaveType !== kind || item.leaveReason !== data.reason),
+    'Ubah status, jam, atau keterangan izin sebelum menyimpan koreksi.');
   item.corrections.unshift({date:localToday(),admin:actorName(),before:item.status+' · '+item.time,after:data.status+' · '+attendanceTime,reason:data.reason});
-  Object.assign(item,{status:data.status,time:attendanceTime,correctedAt:Date.now()});
+  Object.assign(item,{status:data.status,time:attendanceTime,correctedAt:Date.now(),
+    leaveType:kind,leaveReason:leave ? data.reason : '',leaveBy:leave ? actorName() : ''});
   if (state.page === 'attendance') {
     state.pageIndex = 0;
     state.q = '';
@@ -488,7 +547,7 @@ function changeRole(key) {
   Object.assign(state,{page:'dashboard',q:'',filter:'',agendaTutor:'',agendaLevel:'',attendanceFocus:'',pageIndex:0,tab:'',period:key === 'owner' ? state.analyticsPeriod : DEMO_MONTH,date:DEMO_DAY,dateOnly:false,popover:'',sidebar:false,analyticsAttendance:'student'});
   state.unread = userNotifications().length > 0;
   dismiss();
-  navigate('dashboard');
+  navigate(state.pendingProof || 'dashboard');
 }
 function demoDialog() {
   dismiss();
@@ -811,7 +870,7 @@ function validateSession(item, key = '', pool = db.sessions) {
   requireInput(tutor && subjectsForTutor(tutor).includes(item.subject),'Pilih tutor aktif yang mengampu mata pelajaran sesi.');
   const roster = new Set(sessionRoster(item));
   for (const other of pool) {
-    if (other.id === key || other.date !== item.date || !timesOverlap(withExtensions(other),withExtensions(item))) continue;
+    if (other.cancellation || other.id === key || other.date !== item.date || !timesOverlap(withExtensions(other),withExtensions(item))) continue;
     const reason = other.tutor === item.tutor ? 'Pengajar '+showName('tutors',item.tutor)+' sudah mengajar' :
       roomKey(other.room) === roomKey(item.room) ? 'Ruang '+other.room.replace(/^ruang\s+/i,'')+' sudah terpakai' :
       activeRoster(other).some(student => roster.has(student)) ? 'Ada siswa yang sudah terjadwal' : '';
@@ -967,7 +1026,7 @@ function submitExtra(data,key) {
   const session = getSession(key);
   const bill = Number(data.bill);
   const minutes = Number(data.minutes);
-  requireInput(session && activeRoster(session).includes(data.student) && Number.isInteger(minutes) && minutes > 0 && Number.isInteger(bill) && bill >= 0 && data.reason,'Periksa durasi, alasan, dan biaya tambahan.');
+  requireInput(session && !session.cancellation && activeRoster(session).includes(data.student) && Number.isInteger(minutes) && minutes > 0 && Number.isInteger(bill) && bill >= 0 && data.reason,'Periksa durasi, alasan, dan biaya tambahan.');
   requireInput(!db.payroll[session.date.slice(0,7)],'Penggajian periode ini sudah final.');
   requireInput(!movesInto(session,data.student)?.minutes,'Extra reschedule dicatat otomatis setelah siswa scan QR selesai dari akunnya.');
   const invoice = db.invoices.find(item => item.student === data.student && item.period === session.date.slice(0,7));
@@ -1045,6 +1104,10 @@ const matchesShape = (item,fields) => item && Object.entries(fields).every(([fie
 const allowedSymbols = new Set(['scan-line','wallet','user-round-plus','user-round','graduation-cap','calendar-days','repeat-2','timer','clipboard-check','star','receipt','banknote','database-backup','contact-round']);
 function validBackup(restored) {
   if (!restored || !restored.rates || !restored.payroll) return false;
+  if (restored.expenses !== undefined && (!Array.isArray(restored.expenses) || !restored.expenses.every(item =>
+    matchesShape(item,{id:'s',date:'d',time:'s',kind:'s',amount:'n',description:'s',actor:'s',tutor:'s'}) &&
+    reportExpenseTypes.includes(item.kind) && validSessionTime(item.time) && item.amount > 0 &&
+    (item.kind !== 'Honor Pengajar' || restored.tutors?.some(tutor => tutor.id === item.tutor))))) return false;
   if (restored.admins !== undefined && (!Array.isArray(restored.admins) ||
     !restored.admins.every(item => matchesShape(item,{id:'s',name:'s',email:'s',status:'s',created:'d'}) && ['Aktif','Dicabut'].includes(item.status)) ||
     new Set(restored.admins.map(item => item.id)).size !== restored.admins.length ||
@@ -1107,12 +1170,15 @@ function completeRestore() {
 const ownerManagement = new Set([
   'admin-form','admin-add','admin-access-form','admin-access','assign-applicant',
   'tutor-form','tutor-detail','tutor','employee-form','employee-detail','employee','staff-export','staff-pdf',
-  'rates-form','rates','payroll-final','finalize','payroll-export','payroll-pdf','backup-export','backup-form','restore',
+  'report-expense','rates-form','rates','payroll-final','finalize','payroll-export','payroll-pdf','backup-export','backup-form','restore',
   'reset-dialog','reset',
 ]);
 const canUseManagement = action => ownerManagement.has(action) ? isOwner() : canEdit();
 const managementForms = {
   'invoice-bulk-review':submitBulkInvoiceReview,
+  'student-leave':submitStudentLeave,
+  'report-expense':submitReportExpense,
+  'cancel-session':submitSessionCancellation,
   'invoice-bulk-publish':publishBillingBatch,
   'admin-add':submitAdmin,
   'admin-access':submitAdminAccess,
@@ -1173,7 +1239,7 @@ async function handleSubmit(event) {
       return managementForms[action]?.(data,form.dataset.key || '');
     };
     if (['admin-add','admin-access','assign-applicant','class-admit','place-student','student-subject','class-revise','class-plan','class-plan-publish',
-        'class-roster','class-settings','class-create','review','cover','session','attendance-correction'].includes(action)) await withLatestDemoData(submitAction);
+        'class-roster','class-settings','class-create','review','cover','session','attendance-correction','student-leave','cancel-session','report-expense'].includes(action)) await withLatestDemoData(submitAction);
     else await submitAction();
   } catch (error) {
     formError(error.message || 'Data belum dapat disimpan.',form);
@@ -1224,11 +1290,14 @@ const managementActions = {
   'move-student-form':studentMoveForm,
   'roster-form':key => sessionRosterForm(getSession(key)),
   'cover-form':key => coverForm(getSession(key)),
+  'cancel-session':cancelSessionForm,
   'cover-select':() => selectSession('cover'),
   'extra-form':key => extraForm(getSession(key)),
   'extra-select':() => selectSession('extra'),
   'qr-plan-form':qrPlanDialog,
   'attendance-correction':attendanceCorrectionForm,
+  'student-leave':studentLeaveForm,
+  'report-expense':reportExpenseForm,
   'point-form':pointForm,
   'invoice-bulk-form':() => bulkInvoiceForm(),
   'invoice-bulk-edit':() => bulkInvoiceForm(billingBatch),
@@ -1244,6 +1313,7 @@ const managementActions = {
   'payroll-export':() => exportSheet(payrollData(),'Himawari-penggajian'),
   'payroll-pdf':() => exportPDF(payrollData(),'Himawari-penggajian'),
   'report-export':() => {
+    if (state.page === 'reports' && isOwner()) return exportOwnerReport(state.period);
     const report = getReport();
     if (report) exportSheet(report,state.page === 'parent-reports' ? 'Himawari-laporan-orang-tua' : 'Himawari-laporan-owner');
   },

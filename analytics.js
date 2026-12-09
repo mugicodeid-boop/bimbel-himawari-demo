@@ -6,7 +6,7 @@ function monthOffset(period,offset) {
 function analyticsRecords() {
   return [
     ...db.attendance,...db.invoices,...db.invoices.flatMap(invoice => invoice.payments),
-    ...db.sessions,...db.applicants,...db.extras,...db.changes,...db.moves,...db.covers,
+    ...(db.expenses ?? []),...db.sessions,...db.applicants,...db.extras,...db.changes,...db.moves,...db.covers,
     ...db.students.flatMap(item => [{date:item.joined},{date:item.left}]),
   ];
 }
@@ -143,7 +143,7 @@ function attendanceAnalytics(month) {
   const records = type === 'tutor' ? month.tutorAttendance : month.studentAttendance;
   const counts = attendanceCounts(records);
   const rate = percent(counts.Hadir+counts.Terlambat,records.length);
-  const keys = ['hadir','terlambat','izin','alpa'];
+  const keys = ['hadir','terlambat','izin','sakit','alpa'];
   let cumulative = 0;
   const segments = records.length ? attendanceStatuses.map((label,i) => {
     const from = 100*cumulative/records.length;

@@ -817,3 +817,16 @@ select:disabled{cursor:not-allowed;opacity:.6}
 .payment-proof-fields input[type=file]{max-width:100%;min-width:0}
 .payment-proof{display:block;max-width:100%;max-height:62vh;object-fit:contain;margin:6px auto;border-radius:8px}
 @media print{#print-view .payment-proof{max-height:125mm;margin-top:14px}}
+
+.analytics-panel{--att-sakit:#7b60bd}
+.status-sakit{--series:var(--att-sakit)}
+.owner-report-controls{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;padding:15px 16px;border-bottom:1px solid var(--line)}
+.owner-report-controls>span{font-size:14px;font-weight:750;color:#23476f}
+.report-period{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700}
+.owner-report-sheets{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;padding:14px 16px}
+.owner-report-sheets article{display:flex;align-items:flex-start;gap:8px;padding:10px;border:1px solid var(--line);border-radius:10px}
+.owner-report-sheets strong{font-size:12px;color:#193d67}
+.owner-report-sheets p{font-size:11px;color:var(--muted);line-height:1.5;margin-top:3px}
+.owner-report-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media(max-width:960px){.owner-report-sheets{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){.owner-report-sheets,.owner-report-metrics{grid-template-columns:minmax(0,1fr)}}

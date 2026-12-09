@@ -174,7 +174,7 @@ const button = (label, symbol, action, cls = '', attrs = '') => `<button type="b
 const openButton = (label, action, key) => button(label,'',action,'small',`data-key="${clean(key)}"`);
 const linkButton = (label, url) => `<a class="link-button" href="#${url}">${label} ${icon('arrow-right')}</a>`;
 const tile = (symbol, color = '') => `<span class="tile-icon ${color}">${icon(symbol)}</span>`;
-const badgeColors = {'Aktif':'green','Hadir':'green','Lunas':'green','Disetujui':'green','Final':'green','Menunggu':'blue','Izin':'blue','Ditinjau':'violet','Terlambat':'amber','Sebagian':'amber','Alpa':'red','Ditolak':'red','Belum dibayar':'red','Dijadwal ulang':'blue','Absensi dibuka':'green','Absensi ditutup':'','Terjadwal':'blue','Nonaktif':'','Draft':''};
+const badgeColors = {'Sakit':'amber','Dibatalkan':'red','Aktif':'green','Hadir':'green','Lunas':'green','Disetujui':'green','Final':'green','Menunggu':'blue','Izin':'blue','Ditinjau':'violet','Terlambat':'amber','Sebagian':'amber','Alpa':'red','Ditolak':'red','Belum dibayar':'red','Dijadwal ulang':'blue','Absensi dibuka':'green','Absensi ditutup':'','Terjadwal':'blue','Nonaktif':'','Draft':''};
 const chip = (label, color = badgeColors[label] || '', symbol = '') => `<span class="chip ${color}">${symbol ? icon(symbol) : ''}${clean(label)}</span>`;
 const empty = (title = 'Belum ada data', detail = 'Data akan tampil di sini setelah tersedia.') => `<div class="empty">${tile('inbox')}<strong>${clean(title)}</strong>${clean(detail)}</div>`;
 const personCell = (name, sub = '', i = 0) => `<div class="cell-person"><span class="profile-avatar v${i % 4}">${clean(initials(name))}</span><span><strong>${clean(name)}</strong>${sub ? `<small>${clean(sub)}</small>` : ''}</span></div>`;
@@ -215,6 +215,22 @@ function viewFromHash() {
   if (state.role === 'admin' && !currentAdmin()) setDemoRole('guest');
   const hash = location.hash.slice(1);
   const [route,parameter,subview,detail] = hash.split('/');
+  if (route === 'bukti-pembayaran') {
+    if (state.role === 'guest') {
+      Object.assign(state,{page:'demo-entry',section:'',pendingProof:hash});
+      render(true);
+      return;
+    }
+    const invoice = db.invoices.find(item => encodeURIComponent(item.id) === parameter);
+    const index = /^\d+$/.test(subview) ? Number(subview) : -1;
+    const target = canEdit() ? 'billing'+(invoice ? '/'+invoice.period : '') : state.role === 'student' ? 'my-billing' : 'dashboard';
+    history.replaceState(null,'','#'+target);
+    viewFromHash();
+    if (canViewInvoice(invoice) && paymentImage(invoice.payments[index]?.proof)) receiptDetail(invoice,index);
+    else toast('Gambar bukti tidak tersedia untuk akun atau data browser ini.',true);
+    return;
+  }
+  state.pendingProof = '';
   if (['demo','demo-qr','masuk'].includes(route) || state.role === 'guest' && route !== 'access' &&
       !['','beranda','program','cara-daftar','daftar'].includes(route)) {
     if (!['demo','masuk'].includes(route)) history.replaceState(null,'','#demo');
@@ -387,6 +403,7 @@ function handleControl(e) {
   const control = e.target.dataset.control;
   if (!control || (control === 'q') !== (e.type === 'input')) return;
   const value = e.target.value;
+  if (control === 'period' && !validMonth(value)) return;
   if (control === 'period' && state.page === 'dashboard' && state.role === 'owner') state.analyticsPeriod = value;
   if (control === 'date') {
     if (!value && state.page === 'schedule') return;
@@ -394,6 +411,7 @@ function handleControl(e) {
     if (value && state.page === 'attendance') state.period = value.slice(0,7);
   }
   state[control] = value || (control === 'date' ? DEMO_DAY : '');
+  if (control === 'period' && state.page === 'reports') history.replaceState(null,'','#reports/'+value);
   state.pageIndex = 0;
   render(false,e.target);
 }
@@ -439,6 +457,9 @@ const recurringAdded = syncWeeklySchedules();
 const schedulesAdded = initializeQrSchedules(db);
 const schedulesClosed = settleRoomAttendance();
 if (addAgenda || sampleClassesAdded || campusAdded || tutorSchedulesChanged || recurringAdded || schedulesAdded || schedulesClosed) save();
+const proofParams = new URLSearchParams(location.search);
+const proofLink = proofParams.get('bukti-pembayaran')?.match(/^(.+)\/(\d+)$/);
+if (proofLink) history.replaceState(null,'',location.pathname+'#bukti-pembayaran/'+encodeURIComponent(proofLink[1])+'/'+proofLink[2]);
 viewFromHash();
 window.addEventListener('storage',event => {
   if (event.key !== DB_KEY || !event.newValue) return;

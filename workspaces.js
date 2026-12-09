@@ -3,7 +3,7 @@ const workspaceLink = (label,route,symbol,style='soft') =>
 
 function operationalDashboard() {
   const today = localToday();
-  const upcoming = db.sessions.filter(item => item.date >= today && item.date < addDays(today,7) &&
+  const upcoming = db.sessions.filter(item => !item.cancellation && item.date >= today && item.date < addDays(today,7) &&
     sessionTimes(item).end >= Date.now()).sort(bySchedule);
   const sessions = todaySessions();
   const active = sessions.filter(item => roomOpen(item));
@@ -135,7 +135,7 @@ function teachingSummary(period) {
 function tutorDashboard() {
   const today = localToday();
   const period = today.slice(0,7);
-  const remaining = sessionsForRole().filter(item => item.date >= today && sessionTimes(item).end >= Date.now()).sort(bySchedule);
+  const remaining = sessionsForRole().filter(item => !item.cancellation && item.date >= today && sessionTimes(item).end >= Date.now()).sort(bySchedule);
   const todayItems = todaySessions();
   const qr = personalPanelData();
   const featured = qr.active[0] ?? remaining[0] ?? todayItems.at(-1);
