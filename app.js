@@ -8,23 +8,22 @@ const menuItems = [
   ['backup','Backup Data','database-backup'],['access','Akses Demo','shield'],
 ];
 const pageCatalog = Object.fromEntries(menuItems.map(([key,label,symbol]) => [key,{label,symbol}]));
-const classPages = ['classes','schedule'];
-const studentPages = ['students','admissions','points','parent-reports'];
+const classPages = ['schedule','classes','class-team'];
+const studentPages = ['admissions','students','points','parent-reports'];
 const financePages = ['billing','payroll'];
 const settingsPages = ['settings','tutors','backup'];
-const operationalPages = ['workflows',...classPages,'attendance',...studentPages];
+const operationalPages = [...classPages,'attendance',...studentPages];
 const adminPages = ['dashboard',...operationalPages,'billing'];
-const personalNav = [['dashboard'],['schedule','Jadwal Saya'],['attendance','Absensi Saya']];
 const roles = {
   owner:{label:'Owner',title:'Pemilik bimbel',name:'Owner Himawari',avatar:'OH',icon:'crown',description:'Analitik, keputusan, dan akses Admin',
     pages:[...adminPages,'operations','payroll','reports',...settingsPages],
-    nav:[['dashboard'],['operations','Operasional',operationalPages],['billing','Keuangan',financePages],['reports'],['settings','Pengaturan',settingsPages]]},
+    nav:[['dashboard','Ringkasan'],['operations','Operasional',operationalPages],['billing','Keuangan',financePages],['reports'],['settings','Pengaturan',settingsPages]]},
   admin:{label:'Admin',title:'Administrator',icon:'shield-check',description:'Jadwal, siswa, absensi, dan tagihan',pages:adminPages,
-    nav:[['dashboard'],['workflows'],['admissions'],['classes','Kelas & Jadwal',classPages],['attendance'],['students','Siswa',studentPages.filter(page => page !== 'admissions')],['billing']]},
+    nav:[['dashboard','Beranda kerja'],['schedule','Kelas & jadwal',classPages],['attendance'],['students','Siswa',studentPages],['billing']]},
   tutor:{label:'Pengajar',title:'Pengajar',icon:'graduation-cap',description:'Jadwal mengajar dan QR pribadi',pages:['dashboard','schedule','class-team','attendance','teaching'],
-    nav:[['dashboard'],['schedule','Jadwal Mengajar'],['class-team'],['attendance','QR & Absensi'],['teaching']]},
+    nav:[['dashboard','Hari ini'],['schedule','Jadwal mengajar'],['class-team','Kelas & tim'],['attendance','Absensi saya'],['teaching','Rekap mengajar']]},
   student:{label:'Siswa',title:'Peserta bimbel',icon:'book-open',description:'Jadwal belajar, QR, poin, dan tagihan',pages:['dashboard','schedule','attendance','points','my-billing'],
-    nav:[...personalNav,['points','Poin Saya'],['my-billing']]},
+    nav:[['dashboard','Hari ini'],['schedule','Jadwal saya'],['attendance','Absensi saya'],['my-billing','Tagihan saya'],['points','Poin saya']]},
   guest:{label:'Akses Demo',title:'Akun tidak aktif',name:'Tamu',avatar:'T',pages:['access'],nav:[['access']]},
 };
 const demoRoles = ['owner','admin','tutor','student'];
@@ -125,7 +124,7 @@ function getDemoRole() {
   } catch {
     // The demo still works when browser storage is disabled.
   }
-  return 'admin';
+  return 'guest';
 }
 function setDemoRole(role) {
   state.role = role;
@@ -148,6 +147,16 @@ function save() {
   } catch {
     toast('Penyimpanan browser penuh atau dibatasi. Perubahan berlaku selama tab ini terbuka.', true);
   }
+}
+function storedDemoData() {
+  try { return Boolean(localStorage.getItem(DB_KEY)); } catch { return false; }
+}
+function withLatestDemoData(operation) {
+  const execute = () => {
+    if (storedDemoData()) db = readStore();
+    return operation();
+  };
+  return navigator.locks ? navigator.locks.request('himawari-data-write',execute) : execute();
 }
 function activity(text, symbol, ownerOnly = false) {
   db.activity.unshift({text,icon:symbol,date:localToday(),actor:actorName(),ownerOnly});
@@ -208,12 +217,23 @@ function viewFromHash() {
   if (state.role === 'admin' && !currentAdmin()) setDemoRole('guest');
   const hash = location.hash.slice(1);
   const [route,parameter,subview] = hash.split('/');
-  state.stationMode = route === 'attendance' && parameter === 'ruang' && (canEdit() || state.role === 'tutor');
-  if (['','beranda','program','cara-daftar','daftar','demo-qr'].includes(route)) {
+  if (['demo','demo-qr','masuk'].includes(route) || state.role === 'guest' && route !== 'access' &&
+      !['','beranda','program','cara-daftar','daftar'].includes(route)) {
+    if (!['demo','masuk'].includes(route)) history.replaceState(null,'','#demo');
+    Object.assign(state,{page:'demo-entry',section:'',sidebar:false,popover:''});
+    render(true);
+    return;
+  }
+  if (route === 'workflows') {
+    history.replaceState(null,'',isOwner() ? '#operations' : '#dashboard');
+    return viewFromHash();
+  }
+  state.stationMode = route === 'attendance' && parameter === 'ruang' && canEdit();
+  if (['','beranda','program','cara-daftar','daftar'].includes(route)) {
     const isEnrollment = route === 'daftar';
     const program = isEnrollment ? subjects.find(item => encodeURIComponent(item) === parameter) ?? '' : '';
     if (state.page !== 'enrollment' || program !== state.enrollmentProgram) state.enrollmentReceipt = null;
-    Object.assign(state,{page:isEnrollment ? 'enrollment' : route === 'demo-qr' ? 'qr-demo' : 'landing',section:['program','cara-daftar'].includes(route) ? route : '',
+    Object.assign(state,{page:isEnrollment ? 'enrollment' : 'landing',section:['program','cara-daftar'].includes(route) ? route : '',
       enrollmentProgram:program,sidebar:false,popover:''});
     render(true);
     return;
@@ -228,9 +248,9 @@ function viewFromHash() {
     permitted && page === 'schedule' && parameter === 'hari-ini' ? 'daily' :
     permitted && page === 'workflows' && ['daily','monthly'].includes(parameter) ? parameter :
     permitted && page === 'class-team' && parameter === 'pengajar' ? 'team' : '';
-  const teamTutor = permitted && page === 'schedule' && state.role === 'tutor' && parameter === 'tim' &&
+  const teamTutor = permitted && page === 'schedule' && (canEdit() || state.role === 'tutor') && parameter === 'tim' &&
     db.tutors.some(tutor => tutor.id === subview && tutor.status === 'Aktif') ? subview : '';
-  const filterLink = permitted && page === 'billing' && subview === 'unsettled' ? 'unsettled' :
+  const filterLink = permitted && page === 'billing' && ['unsettled','overdue-asof'].includes(subview) ? subview :
     permitted && page === 'admissions' && parameter === 'pending' ? 'pending' : '';
   if (page !== state.page || teamTutor !== state.teamTutor || parameter === 'hari-ini' || periodLink || agendaLink || tabLink || filterLink ||
     (['schedule','billing','admissions','workflows','class-team'].includes(page) && !parameter && (state.tab || state.filter)) ||
@@ -241,6 +261,7 @@ function viewFromHash() {
       tab:tabLink || attendanceTab,date,dateOnly:false,
       period:periodLink ? parameter : ['attendance','parent-reports','teaching'].includes(page) ? localToday().slice(0,7) : (page === 'dashboard' && isOwner() ? state.analyticsPeriod : DEMO_MONTH)});
   }
+  state.personalSession = !canEdit() && page === 'attendance' && parameter === 'sesi' ? subview : '';
   state.sidebar = false;
   state.popover = '';
   render(true);
@@ -257,24 +278,25 @@ function refreshChrome() {
   }).join('')}</section>`;
   byId('current-page').textContent = pageLabel(state.page);
   byId('profile-name').textContent = actorName();
-  byId('profile-role').textContent = role.title;
+  byId('profile-role').textContent = role.label;
   byId('profile-initials').textContent = accountLists[state.role] ? initials(actorName()) : role.avatar;
   byId('unread-dot').hidden = !state.unread;
   document.body.classList.toggle('sidebar-open',state.sidebar);
   document.querySelector('.menu-toggle').setAttribute('aria-expanded',String(state.sidebar));
   refreshPopover();
 }
-const isStationView = () => state.page === 'attendance' && state.stationMode && (canEdit() || state.role === 'tutor');
+const isStationView = () => state.page === 'attendance' && state.stationMode && canEdit();
 const views = {dashboard,operations:operationalDashboard,workflows:workflowPage,teaching:teachingPage,'class-team':classTeamPage,classes:classLanding,students,admissions,tutors,schedule,attendance,points,billing,'my-billing':studentBillingPage,payroll,
   reports,'parent-reports':reports,settings:settingsPage,backup,access:unavailableAccount};
 function contextNavigation() {
+  if (!canEdit()) return '';
   const groups = [[classPages,'Kelas dan jadwal'],[studentPages,'Siswa'],[financePages,'Keuangan'],[settingsPages,'Pengaturan']];
   const group = groups.find(([pages]) => pages.includes(state.page));
   if (!group) return '';
   const [pages,label] = group;
   const allowed = pages.filter(page => roles[state.role].pages.includes(page));
   if (allowed.length < 2) return '';
-  const labels = {classes:'Daftar kelas',schedule:'Kalender jadwal',settings:'Akses Admin'};
+  const labels = {classes:'Daftar kelas',schedule:'Kalender','class-team':'Tim pengajar',settings:'Akses Admin',backup:'Cadangan data',tutors:'Staf & tarif',billing:'Tagihan & pembayaran',students:'Siswa aktif'};
   return `<nav class="context-nav" aria-label="${label}">${allowed.map(page =>
     `<a href="#${page}"${page === state.page ? ' aria-current="page"' : ''}>${labels[page] ?? pageCatalog[page].label}</a>`).join('')}</nav>`;
 }
@@ -289,23 +311,24 @@ function render(full, keepControl) {
     main.replaceChildren();
   }
   const scroll = window.scrollY;
-  const publicPage = ['landing','enrollment','qr-demo'].includes(state.page);
+  document.body.dataset.role = state.role;
+  const publicPage = ['landing','enrollment','demo-entry'].includes(state.page);
   if (!publicPage && syncWeeklySchedules(['schedule','attendance'].includes(state.page) ? state.date : localToday())) save();
   byId('workspace-shell').hidden = publicPage;
   publicView.hidden = !publicPage;
   document.body.classList.toggle('public-mode',publicPage);
   if (publicPage) {
     if (state.page === 'enrollment' || publicView.dataset.page !== state.page) {
-      publicView.innerHTML = state.page === 'landing' ? landingPage() : state.page === 'qr-demo' ? qrReviewPage() : enrollmentPage();
+      publicView.innerHTML = state.page === 'landing' ? landingPage() : state.page === 'demo-entry' ? demoEntryPage() : enrollmentPage();
       publicView.dataset.page = state.page;
       icons();
-      if (state.page === 'qr-demo') byId('qr-review-gallery')?.addEventListener('change',readQrReviewGallery);
+
     }
     if (state.section) byId(state.section)?.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
     else window.scrollTo(0,0);
     return;
   }
-  if (publicView.dataset.page === 'qr-demo') delete publicView.dataset.page;
+  delete publicView.dataset.page;
   const expected = keepControl?.dataset.control;
   const selection = expected === 'q' ? [keepControl.selectionStart,keepControl.selectionEnd] : null;
   refreshChrome();
@@ -332,10 +355,9 @@ function refreshPopover() {
   document.querySelector('.notice-trigger').setAttribute('aria-expanded', String(state.popover === 'notifications'));
   const list = userNotifications();
   const content = state.popover === 'profile'
-    ? `<div class="popover-title">${clean(actorName())}</div><div class="popover-body">
-      ${selectableDemoAccounts.includes(state.role) ? button('Ganti akun demo','user-round','demo-accounts','',`data-key="${state.role}"`) : ''}
-      ${state.role === 'tutor' ? '' : `<button type="button" data-action="demo">${icon('shuffle')} Ganti peran demo</button>`}
-      <a href="#beranda">${icon('globe')} Beranda Himawari</a></div>`
+    ? `<div class="popover-title profile-menu-heading"><span>${clean(actorName())}<small>${roles[state.role].label}</small></span></div><div class="popover-body">
+      <button type="button" data-action="profile-details">${icon('user-round')} Profil saya</button>
+      <button type="button" data-action="sign-out">${icon('log-out')} Keluar</button></div>`
     : `<div class="popover-title">Notifikasi${button('Tandai dibaca','','mark-read','ghost small')}</div><div class="popover-body">${list.length ? list.slice(0,6).map(item => item.route === 'my-billing' && state.role === 'student' ?
       `<a href="#my-billing">${icon('receipt')}<span>${clean(item.text)}</span></a>` :
       `<button type="button" data-action="notice-item" data-key="${clean(item.text)}">${icon(item.icon || 'bell')}<span>${clean(item.text)}</span></button>`).join('') : empty('Belum ada notifikasi','Perubahan akun dan jadwal akan tampil di sini.')}</div>`;
@@ -351,7 +373,6 @@ function showDialog(title, caption, html) {
 }
 function dismiss() {
   billingBatch = null;
-  pendingRoomGallery = null;
   if (dialog.open) dialog.close();
 }
 function handleControl(e) {
@@ -379,6 +400,7 @@ window.addEventListener('hashchange', () => {
 });
 document.addEventListener('input',handleControl);
 document.addEventListener('change',handleControl);
+document.addEventListener('change',readPersonalGallery);
 document.addEventListener('click',handleAction);
 document.addEventListener('submit',handleSubmit);
 document.addEventListener('keydown',e => {
@@ -396,7 +418,6 @@ document.addEventListener('keydown',e => {
 window.addEventListener('pagehide',stopCamera);
 dialog.addEventListener('cancel',() => {
   billingBatch = null;
-  pendingRoomGallery = null;
 });
 dialog.addEventListener('click',e => {
   if (e.target !== dialog) return;
@@ -405,10 +426,11 @@ dialog.addEventListener('click',e => {
 });
 const addAgenda = !db.agendaExampleAdded;
 addAgendaExamples(db);
+const sampleClassesAdded = addWeeklyDemoClasses(db);
 const recurringAdded = syncWeeklySchedules();
 const schedulesAdded = initializeQrSchedules(db);
 const schedulesClosed = settleRoomAttendance();
-if (addAgenda || recurringAdded || schedulesAdded || schedulesClosed) save();
+if (addAgenda || sampleClassesAdded || recurringAdded || schedulesAdded || schedulesClosed) save();
 viewFromHash();
 window.addEventListener('storage',event => {
   if (event.key !== DB_KEY || !event.newValue) return;

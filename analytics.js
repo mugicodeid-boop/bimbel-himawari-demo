@@ -31,7 +31,7 @@ function monthlyAnalytics(period) {
     billed:invoices.reduce((total,item) => total+item.total,0),
     revenue:db.invoices.flatMap(invoice => invoice.payments).filter(inMonth).reduce((total,item) => total+item.amount,0),
     balance:outstanding.reduce((total,item) => total+item.amount,0),
-    overdue:outstanding.filter(item => item.invoice.due <= monthEnd).sort((a,b) => a.invoice.due.localeCompare(b.invoice.due) || b.amount-a.amount),
+    overdue:outstanding.filter(item => item.invoice.due < monthEnd).sort((a,b) => a.invoice.due.localeCompare(b.invoice.due) || b.amount-a.amount),
     fee:tutorPayroll(period).reduce((total,item) => total+item.total,0),
     finalFee:Boolean(db.payroll[period]),
     sessions:sessions.length, confirmed,
@@ -62,7 +62,7 @@ function ownerDashboard() {
   const balanceDelta = previous.balance ? compareLabel(Math.round(100*(month.balance-previous.balance)/previous.balance),'%',true) : '';
   const range = dropdown('period','Periode analitik',available.map(period => [period,monthLabel(period)]),state.period);
   const actions = `<label class="analytics-period">${icon('calendar-days')}${range}</label><a class="button primary" href="#reports/${state.period}">${icon('file-text')} Laporan bulanan</a>`;
-  return pageTitle('Dashboard Analitik','Pantau kinerja bimbel dan bandingkan hasil antarbulan.',actions)+`
+  return pageTitle('Ringkasan','Pantau kinerja bimbel dan bandingkan hasil antarbulan.',actions)+`
     <section class="hero owner-hero animate" style="--order:1"><div class="hero-content">
       <div class="hero-date">${icon('crown')} Ruang kerja Owner</div>
       <h2>Kinerja Bimbel Himawari</h2><p>${monthLabel(state.period)} · Keuangan, akademik, dan operasional</p></div>
@@ -83,7 +83,7 @@ function ownerDashboard() {
 function ownerDecisions(month) {
   const links = [
     ['payroll/'+month.period,'banknote','Penggajian',db.payroll[month.period] ? 'Rekap sudah final' : 'Tinjau rekap fee'],
-    ['billing/'+month.period,'wallet','Tagihan lewat jatuh tempo',month.overdue.length+' tagihan'],
+    ['billing/'+month.period+'/overdue-asof','wallet','Tagihan lewat jatuh tempo',month.overdue.length+' tagihan'],
     ['settings','shield-check','Akses Admin',db.admins.filter(account => account.status === 'Aktif').length+' akun aktif'],
   ];
   return `<nav class="operational-shortcuts animate" aria-label="Akses keputusan owner">${links.map(([href,symbol,title,caption]) =>

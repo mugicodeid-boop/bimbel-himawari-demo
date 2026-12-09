@@ -24,8 +24,8 @@ function operationalDashboard() {
     ['scan-line','Absensi perlu dicek',flagged.length,'attendance/hari-ini/review','Periksa kelas setelah QR ditutup',flagged.length ?
       openButton('Periksa','session-attendance',flagged[0].id) : ''],
     ['receipt','Tagihan lewat jatuh tempo',periodUnpaid,'billing/'+paymentPeriod+'/unsettled',monthLabel(paymentPeriod),''],
-  ];
-  return pageTitle('Ruang Kerja Operasional',fullDay(today),workspaceLink('Lihat alur kerja','workflows','route'))+
+  ].filter(task => task[2] > 0);
+  return pageTitle(isOwner() ? 'Operasional' : 'Beranda kerja',fullDay(today),button('Buat kelas','plus','class-form','primary')+button('Buat tagihan','receipt','invoice-bulk-form','soft'))+
     `<section class="workspace-focus animate" aria-label="Sesi kelas berikutnya">
       <div class="workspace-focus-copy"><span class="workspace-focus-label">${icon('calendar-days')} ${active.length ? 'Absensi sedang berjalan' : 'Kelas berikutnya'}</span>
         <h2>${featured ? clean(featured.title) : 'Siapkan jadwal kelas'}</h2>
@@ -47,9 +47,9 @@ function operationalDashboard() {
       </section>
       <section class="panel animate workspace-inbox" style="--order:3">
         ${panelHead('Antrean Kerja','Buka tugas yang perlu ditangani.')}
-        <div class="task-list">${queue.map(([symbol,title,count,route,caption,action]) => `
+        <div class="task-list">${queue.length ? queue.map(([symbol,title,count,route,caption,action]) => `
           <div class="workspace-task"><a href="#${route}">${tile(symbol,count ? 't-violet' : '')}
-          <span><strong>${title}</strong><small>${caption}</small></span>${chip(count,count ? 'blue' : '')}</a>${action}</div>`).join('')}</div>
+          <span><strong>${title}</strong><small>${caption}</small></span>${chip(count,count ? 'blue' : '')}</a>${action}</div>`).join('') : empty('Tidak ada tugas tertunda','Agenda hari ini tetap bisa dipantau dari jadwal.')}</div>
       </section>
     </div>
     <section class="panel animate workspace-tools" style="--order:4">
@@ -135,17 +135,16 @@ function tutorDashboard() {
   const remaining = sessionsForRole().filter(item => item.date >= today && sessionTimes(item).end >= Date.now()).sort(bySchedule);
   const todayItems = todaySessions();
   const qr = personalPanelData();
-  const featured = qr.active[0] ?? remaining[0];
+  const featured = qr.active[0] ?? remaining[0] ?? todayItems.at(-1);
   const summary = teachingSummary(period);
   const future = remaining.filter(item => item.date > today && item.date < addDays(today,8));
   const fallback = future.length ? future : remaining.filter(item => item.date > today).slice(0,1);
-  return pageTitle('Ruang Mengajar',clean(actorName())+' · '+fullDay(today),workspaceLink('Jadwal saya','schedule','calendar-days'))+
+  return pageTitle('Hari ini',clean(actorName())+' · '+fullDay(today),workspaceLink('Jadwal saya','schedule','calendar-days'))+
     `<section class="workspace-focus animate" aria-label="Tugas mengajar berikutnya">
       <div class="workspace-focus-copy"><span class="workspace-focus-label">${icon(qr.active.length ? 'scan-line' : 'calendar-days')} ${qr.active.length ? 'QR kelas aktif' : 'Kelas berikutnya'}</span>
         <h2>${featured ? clean(featured.title) : 'Jadwal mengajar'}</h2>
         <p>${featured ? clean(fullDay(featured.date)+' · '+featured.start+'–'+agendaEnd(featured)+' WIB · '+featured.room) : 'Kelas muncul saat Admin menugaskan jadwal ke akun ini.'}</p>
-        ${workspaceLink(qr.active.length ? 'Tampilkan QR saya' : 'Buka jadwal saya',qr.active.length ? 'attendance' : (featured ? 'schedule/'+featured.date : 'schedule'),
-          qr.active.length ? 'scan-line' : 'calendar-days','focus-button')}
+        ${personalClassAction(featured,'tutor')}
       </div><div class="workspace-focus-counts">
         <a href="#schedule/hari-ini"><strong>${todayItems.length}</strong><span>Kelas hari ini</span></a>
         <a href="#teaching/${period}"><strong>${summary.progress} / ${TUTOR_MONTH_TARGET}</strong><span>Target sesi bulan ini</span></a>
@@ -159,7 +158,6 @@ function tutorDashboard() {
         ${!todayItems.length && !fallback.length ? empty('Belum ada kelas terjadwal','Jadwal yang ditugaskan tampil di sini.') : ''}
       </section>
       <div class="stack">
-        ${personalQrPanel()}
         ${teachingProgressPanel(summary,period)}
       </div>
     </div>`;

@@ -145,7 +145,7 @@ function roomScanDetails(session,code,now) {
   const [, ,type,person] = parts;
   requireInput(parts.length === 6 && ['student','tutor'].includes(type),'Gunakan QR pribadi pengajar atau siswa untuk sesi ini.');
   const tutor = type === 'tutor';
-  requireInput(!tutor || canEdit(),'QR pengajar harus dipindai dari Pemindai Ruang yang dibuka Admin atau Owner.');
+  requireInput(canEdit(),'Perangkat ruang hanya dapat dioperasikan oleh Admin atau Owner.');
   requireInput(tutor ? person === session.tutor : activeRoster(session).includes(person),
     tutor ? 'QR ini bukan milik pengajar yang ditugaskan untuk sesi ini.' : 'Siswa tidak terdaftar di sesi ini.');
   const account = db[tutor ? 'tutors' : 'students'].find(item => item.id === person && item.status === 'Aktif');
@@ -162,22 +162,23 @@ function roomScanDetails(session,code,now) {
     requireInput(!db.extras.some(item => item.move === move.id),'Extra jam sudah tercatat.');
   } else {
     requireInput(roomOpen(session,now),'QR absensi tersedia hanya dalam jadwal sesi.');
-    requireInput(!existing,'Kehadiran '+(tutor ? 'pengajar' : 'siswa')+' ini sudah tercatat.');
+    requireInput(!existing || wasPresent(existing),'Status kehadiran ini sudah ditetapkan. Periksa dari menu Absensi.');
   }
-  return {type,person,name:account.name,move,extra};
+  return {type,person,name:account.name,move,extra,existing};
 }
-function recordRoomScan(session,code,now = roomNow(session),method = 'camera',confirmed = false) {
-  const {type,person,name,move,extra} = roomScanDetails(session,code,now);
-  requireInput(method !== 'gallery' || canEdit() && confirmed,'Cocokkan pemilik QR di kelas sebelum mencatat gambar dari galeri.');
+function recordRoomScan(session,code,now = roomNow(session),method = 'camera') {
+  const {type,person,name,move,extra,existing} = roomScanDetails(session,code,now);
+  requireInput(method === 'camera' || method === 'simulation','Gunakan kamera ruang untuk mencatat kehadiran.');
   const preview = Boolean(session.attendancePlan?.previewStarted);
   requireInput(method !== 'simulation' || preview,'Mulai pratinjau sesi untuk mencoba simulasi QR.');
-  const source = preview ? 'Simulasi QR' : method === 'gallery' ? 'QR ruang · Galeri terverifikasi' : 'QR ruang · Kamera';
+  const source = preview ? 'Simulasi QR' : 'QR ruang · Kamera';
   if (extra) {
     requireInput(!preview,'Extra jam hanya dicatat dalam sesi terjadwal.');
     db.extras.unshift({id:id(),session:session.id,student:person,tutor:session.tutor,date:session.date,minutes:move.minutes,
       bill:0,reason:'Selesai terverifikasi di perangkat ruang · '+source,approver:move.approvedBy,move:move.id});
     return {message:name+' · Extra '+move.minutes+' menit tercatat',symbol:'timer'};
   }
+  if (wasPresent(existing)) return {message:name+' · '+existing.status+' pukul '+existing.time+' WIB',symbol:'scan-line',unchanged:true};
   const start = session.attendancePlan ? sessionTimes(session).start : roomGate(session).opened;
   const elapsed = Math.floor((now-start)/60_000);
   const minute = (startMinute(session.start)+elapsed+1440)%1440;
@@ -225,10 +226,14 @@ function personalPanelData() {
   const next = sessions.find(item => roomGate(item).opened > roomNow(item));
   const latest = sessions.slice().reverse().find(item => roomGate(item).opened <= roomNow(item) &&
     (type === 'tutor' ? tutorSessionEntry(item) : studentSessionEntry(item,person)));
-  return {type,person,active,next,latest};
+  const selected = sessions.find(item => item.id === state.personalSession);
+  return {type,person,active:selected ? active.filter(item => item.id === selected.id) : active,
+    next:selected ? (roomGate(selected).opened > roomNow(selected) ? selected : null) : next,
+    latest:selected ? (type === 'tutor' ? tutorSessionEntry(selected) : studentSessionEntry(selected,person)) && selected : latest,
+    selected};
 }
 function personalPanelMarkup(data) {
-  const {type,person,active,next,latest} = data;
+  const {type,person,active,next,latest,selected} = data;
   if (active.length) return `<div class="auto-qr-grid">${active.map(session => {
     const entry = type === 'student' && studentSessionEntry(session,person);
     const purpose = entry ? 'QR selesai extra jam' : 'QR masuk sesi';
@@ -236,7 +241,12 @@ function personalPanelMarkup(data) {
       ${chip(purpose,'green','scan-line')}<strong>${clean(session.subject)}${sessionLevel(session) ? ' · '+clean(sessionLevel(session)) : ''} · ${sessionShift(session)}</strong>
       <small>${clean(session.title)} · ${clean(session.room)}</small>
       <small>${session.start}–${type === 'student' ? extendedEnd(session,movesInto(session,person)?.minutes ?? 0) : withExtensions(session).end} WIB</small>
-      ${roomQrImage(roomToken(session,type,person))}<small>${type === 'tutor' ? 'Tunjukkan QR ke pemindai ruang milik bimbel.' : 'Tunjukkan QR di ruang kelas.'} Kode diperbarui tiap menit.</small>
+      <span class="qr-account-name">${clean(actorName())}</span>
+      ${roomQrImage(roomToken(session,type,person),{name:type === 'tutor' ? 'Himawari-QR-Pengajar' : 'Himawari-QR-Siswa'})}
+      <label class="button small soft file-button">${icon('image')}<span>Pilih dari galeri</span>
+        <input data-personal-gallery="${clean(session.id)}" type="file" accept="image/*" aria-label="Pilih QR saya dari galeri">
+      </label><div class="personal-gallery-status" role="status" hidden></div>
+      <small>${session.attendancePlan?.previewStarted ? 'Simulasi waktu demo. ' : ''}Tunjukkan QR ini ke kamera ruang. Kode diperbarui tiap menit.</small>
     </article>`;
   }).join('')}</div>`;
   if (latest) {
@@ -247,12 +257,13 @@ function personalPanelMarkup(data) {
   }
   return next ? `<div class="auto-qr-state">${chip('Terjadwal','blue','clock')}<strong>${clean(next.title)}</strong>
     <small>${clean(next.subject)} · ${sessionShift(next)} · ${clean(next.room)} · ${displayTime(next)} WIB</small><p>QR muncul otomatis ${windowLabel(roomGate(next).opened)}.</p></div>` :
-    empty('Belum ada QR aktif','QR muncul sesuai jadwal kelas.');
+    selected ? empty('QR pertemuan ini sudah ditutup','Lihat riwayat atau hubungi Admin jika ada kendala.') : empty('Belum ada QR aktif','QR muncul sesuai jadwal kelas.');
 }
 function personalQrPanel() {
   return `<section class="panel animate auto-qr-panel" style="--order:1">
-    ${panelHead(state.role === 'tutor' ? 'QR Pengajar' : 'QR Siswa','QR pribadi muncul otomatis saat absensi aktif.',linkButton('Coba QR demo','demo-qr'))}
-    <div id="auto-personal-qr" class="panel-body" aria-live="polite">${personalPanelMarkup(personalPanelData())}</div></section>`;
+    ${panelHead(state.role === 'tutor' ? 'QR Pengajar' : 'QR Siswa','QR mengikuti sesi di jadwalmu.',state.personalSession ? linkButton('Semua sesi','attendance') : '')}
+    <div id="auto-personal-qr" class="panel-body" aria-live="polite">${personalPanelMarkup(personalPanelData())}</div>
+    ${!state.personalSession ? `<div class="panel-body personal-preview">${button('Coba QR dengan jam demo','clock','personal-preview','soft small')}</div>` : ''}</section>`;
 }
 function updatePersonalPanel() {
   const panel = byId('auto-personal-qr');
@@ -260,7 +271,7 @@ function updatePersonalPanel() {
   const data = personalPanelData();
   const entry = data.latest && (data.type === 'tutor' ? tutorSessionEntry(data.latest) : studentSessionEntry(data.latest,data.person));
   const key = JSON.stringify([data.active.map(session => [session.id,roomToken(session,data.type,data.person)]),
-    data.next?.id, data.next && roomGate(data.next).opened, data.latest?.id, entry?.status, entry?.time]);
+    data.selected?.id,data.next?.id, data.next && roomGate(data.next).opened, data.latest?.id, entry?.status, entry?.time]);
   if (panel.dataset.rendered === key) return;
   panel.dataset.rendered = key;
   panel.innerHTML = personalPanelMarkup(data);
@@ -304,16 +315,15 @@ function autoRoomStation() {
   return pageTitle('Pemindai Ruang','Sesi pengajar dan siswa mengikuti jadwal ruang ini secara otomatis.',field)+`
     <section id="room-station" class="station-grid" aria-label="Pemindai ruang otomatis">
       <div class="panel animate station-camera" style="--order:1">
-        ${panelHead('Kamera Ruang',canEdit() ? 'Pindai QR saat pemiliknya ada di ruang kelas.' : 'Pindai QR siswa yang hadir di kelas. Untuk QR pengajar, gunakan pemindai Admin atau Owner.')}
+        ${panelHead('Kamera ruang','Tunjukkan QR pribadi di depan kamera untuk mencatat kehadiran.')}
         <div class="panel-body stack">
           <div class="station-viewport">${icon('scan-line')}<video id="qr-video" class="qr-video" muted playsinline hidden></video></div>
-          <div class="actions start">${button('Izinkan kamera perangkat','camera','camera','primary')}
-            ${canEdit() ? `<label class="button soft file-button">${icon('image')}<span>Pilih dari Galeri</span><input id="station-gallery" type="file" accept="image/*" aria-label="Pilih QR dari Galeri"></label>` : ''}</div>
-          <div id="room-scan-feedback" class="inline-note" role="status">${canEdit() ? 'Pemindai menunggu QR dari pengajar atau siswa.' : 'Pemindai menunggu QR siswa.'}</div>
+          <div class="actions start">${button('Izinkan kamera perangkat','camera','camera','primary')}</div>
+          <div id="room-scan-feedback" class="inline-note" role="status">Pemindai menunggu QR dari pengajar atau siswa.</div>
         </div>
       </div>
       <div class="panel animate" style="--order:2">
-        ${panelHead('Jadwal Pemindaian','Waktu absensi mengikuti jadwal kelas.',linkButton('Coba QR demo','demo-qr'))}
+        ${panelHead('Jadwal Pemindaian','Waktu absensi mengikuti jadwal kelas.')}
         <div id="room-stats" class="panel-body stack"></div>
       </div>
       ${canEdit() ? '<details class="room-demo"><summary>Simulasi pemindaian</summary><div id="room-demo-actions" class="actions start"></div></details>' : ''}
@@ -324,7 +334,7 @@ function stationLink(label = 'Pemindai ruang',primary = false) {
 }
 function mountAutoRoomStation() {
   updateStationPanel();
-  byId('station-gallery')?.addEventListener('change',readStationGallery);
+
   if (cameraStream) return;
   navigator.permissions?.query({name:'camera'}).then(permission => {
     if (permission.state === 'granted' && isStationView() && !cameraStream) startCamera();
@@ -361,42 +371,20 @@ function updateStationPanel() {
     '<span class="inline-note">Buka Pratinjau jam demo dari jadwal untuk mencoba simulasi.</span>';
   icons();
 }
-let pendingRoomGallery = null;
-function reviewRoomGallery(session,code,room) {
-  requireInput(canEdit(),'Galeri pemindai ruang tersedia untuk Admin atau Owner.');
-  const now = roomNow(session);
-  const details = roomScanDetails(session,code,now);
-  const key = id();
-  pendingRoomGallery = {code,key,room,role:state.role,actor:currentActor()};
-  showDialog('Cocokkan Pemilik QR',clean(session.title),
-    definition([['Nama',details.name],['Peran',details.type === 'tutor' ? 'Pengajar' : 'Siswa'],['Ruang',room]])+
-    '<p>Pastikan orang ini ada di depan pemindai sebelum mencatat kehadiran dari gambar.</p>'+
-    dialogActions(button('Orangnya hadir','check','confirm-room-gallery','primary',`data-key="${clean(key)}"`)));
-}
-function confirmRoomGallery(key) {
-  const pending = pendingRoomGallery;
-  if (!dialog.open || !canEdit() || !isStationView() || !pending || pending.key !== key ||
-    pending.room !== currentStationRoom() || pending.role !== state.role || pending.actor !== currentActor()) return;
-  pendingRoomGallery = null;
-  dismiss();
-  void acceptStationCode(pending.code,'gallery',true);
-}
-async function acceptStationCode(code,method = 'camera',confirmed = false) {
+async function acceptStationCode(code,method = 'camera') {
   const feedback = byId('room-scan-feedback');
   if (!feedback || !isStationView()) return;
   const room = currentStationRoom();
   const verifier = [state.role,currentActor()].join('|');
   const submit = () => {
     if (!feedback.isConnected) return;
-    db = readStore();
     if (!isStationView() || currentStationRoom() !== room || [state.role,currentActor()].join('|') !== verifier) return;
     const session = stationSessionForCode(code);
     try {
       requireInput(session,'QR ini untuk sesi di ruang lain atau belum terjadwal di perangkat ini.');
-      if (method === 'gallery' && !confirmed) return reviewRoomGallery(session,code,room);
-      const outcome = recordRoomScan(session,code,roomNow(session),method,confirmed);
-      if (!session.attendancePlan?.previewStarted) activity(outcome.message,outcome.symbol);
-      save();
+      const outcome = recordRoomScan(session,code,roomNow(session),method);
+      if (!outcome.unchanged && !session.attendancePlan?.previewStarted) activity(outcome.message,outcome.symbol);
+      if (!outcome.unchanged) save();
       feedback.classList.remove('error');
       feedback.textContent = outcome.message;
       updateStationPanel();
@@ -405,8 +393,7 @@ async function acceptStationCode(code,method = 'camera',confirmed = false) {
       feedback.textContent = error.message;
     }
   };
-  if (navigator.locks) await navigator.locks.request('himawari-room-scan',submit);
-  else submit();
+  await withLatestDemoData(submit);
 }
 function simulateRoomScan(key) {
   if (!canEdit()) return;
@@ -473,19 +460,22 @@ function studentMoveForm(key) {
     return formDialog('Pindah Sesi Siswa','Pilih sesi asal untuk memindahkan satu siswa.','move-source',
       selectField('session','Sesi asal',[['','Pilih sesi'],...sessionOptions(options)]),{label:'Lanjutkan'});
   }
+  const self = state.role === 'student';
+  const person = currentActor();
+  if (self && !canMoveStudent(origin,person)) return;
   const students = activeRoster(origin).filter(student => canMoveStudent(origin,student));
-  const targets = replacementSlots(origin);
-  return formDialog('Pindah Sesi Siswa',clean(origin.title)+' · '+datedSession(origin),'move-student',
-    selectField('student','Siswa',[['','Pilih siswa'],...students.map(student => [student,showName('students',student)])])+
-    selectField('target','Sesi pengganti',[['','Pilih sesi'],...targets.map(item => [item.id,item.title+' · '+datedSession(item)])])+
+  const targets = replacementSlots(origin).filter(target => !self || !studentMoveIssue(origin,target,person));
+  formDialog(self ? 'Ganti jadwal' : 'Pindah sesi siswa',clean(origin.title)+' · '+datedSession(origin),self ? 'self-move' : 'move-student',
+    (self ? '' : selectField('student','Siswa',[['','Pilih siswa'],...students.map(student => [student,showName('students',student)])]))+
+    selectField('target','Sesi pengganti',[['','Pilih sesi'],...targets.map(item => [item.id,item.title+' · '+datedSession(item)+(self && activeRoster(item).includes(person) ? ' · Tambah waktu' : '')])])+
     notesField('reason','Alasan reschedule'),{
-      key,label:'Simpan reschedule',before:targets.length ? '' : '<div class="inline-note">Tambahkan sesi pengganti dengan program yang sama dari Jadwal Kelas.</div>',
+      key,label:'Simpan jadwal pengganti',submitDisabled:!targets.length,before:targets.length ? '' : '<div class="inline-note">Belum ada jadwal pengganti yang tersedia.</div>',
       footer:'<div id="makeup-preview" class="inline-note">Pilih siswa dan sesi pengganti untuk melihat durasi.</div>',
     });
   const form = dialog.querySelector('form');
   form.addEventListener('change',() => {
     const target = getSession(form.elements.target.value);
-    const person = form.elements.student.value;
+    const person = self ? currentActor() : form.elements.student.value;
     const notice = byId('makeup-preview');
     if (!target || !person) return;
     const extra = activeRoster(target).includes(person) ? programMinutes(origin.subject) : 0;
@@ -493,24 +483,39 @@ function studentMoveForm(key) {
       'Sesi pengganti berdurasi '+regularSessionMinutes(target)+' menit.';
   });
 }
-function submitStudentMove(data,key) {
-  const origin = getSession(key);
-  const target = getSession(data.target);
-  const student = data.student;
-  requireInput(origin && canMoveStudent(origin,student),'Pilih siswa yang belum tercatat hadir di sesi asal.');
-  requireInput(target && replacementSlots(origin).includes(target) && !isMovedOut(target,student),'Sesi pengganti harus tersedia, setelah sesi asal, dan dari program yang sama.');
-  requireInput(data.reason,'Masukkan alasan reschedule.');
+function studentMoveIssue(origin,target,student) {
+  if (isMovedOut(target,student)) return 'Siswa sudah dipindahkan dari pertemuan tujuan.';
   const combined = activeRoster(target).includes(student);
   const group = classById(target.classId);
-  requireInput(!group || combined || activeRoster(target).length < group.capacity,'Kelas pengganti sudah penuh. Pilih pertemuan lain.');
+  if (!combined && activeRoster(target).length >= (group?.capacity ?? classCapacity(sessionLevel(target)))) return 'Kelas pengganti sudah penuh.';
   const minutes = combined ? programMinutes(origin.subject) : 0;
-  requireInput(!db.moves.some(item => item.student === student && item.to === target.id),'Siswa sudah memiliki pengganti di sesi ini.');
-  if (minutes) requireInput(!db.payroll[target.date.slice(0,7)],'Penggajian periode sesi pengganti sudah final.');
+  if (db.moves.some(item => item.student === student && item.to === target.id)) return 'Siswa sudah memiliki pengganti di sesi ini.';
+  if (minutes && db.payroll[target.date.slice(0,7)]) return 'Penggajian periode sesi pengganti sudah final.';
+  if (startMinute(target.end)+minutes >= 1440) return 'Extra jam harus selesai di tanggal pengganti yang sama.';
   const checkTarget = {...target,end:extendedEnd(target,minutes)};
-  requireInput(startMinute(target.end)+minutes < 1440,'Extra jam harus selesai di tanggal pengganti yang sama.');
-  requireInput(!db.sessions.some(other => ![origin.id,target.id].includes(other.id) && other.date === target.date && timesOverlap(withExtensions(other),checkTarget) &&
-    (activeRoster(other).includes(student) || minutes > 0 && (other.tutor === target.tutor || other.room.toLowerCase() === target.room.toLowerCase()))),
-    'Sesi pengganti atau extra jam bentrok dengan jadwal siswa, tutor, atau ruang.');
+  if (db.sessions.some(other => ![origin.id,target.id].includes(other.id) && other.date === target.date &&
+    timesOverlap(withExtensions(other),checkTarget) &&
+    (activeRoster(other).includes(student) || minutes > 0 && (other.tutor === target.tutor || other.room.toLowerCase() === target.room.toLowerCase())))) {
+    return 'Sesi pengganti atau extra jam bentrok dengan jadwal siswa, tutor, atau ruang.';
+  }
+  return '';
+}
+function submitStudentMove(data,key) {
+  return withLatestDemoData(() => {
+    requireInput(canEdit() || state.role === 'student','Akun ini tidak dapat memindahkan sesi.');
+    return saveStudentMove(data,key,state.role === 'student' ? currentActor() : data.student);
+  });
+}
+function saveStudentMove(data,key,student) {
+  const origin = getSession(key);
+  const target = getSession(data.target);
+  requireInput(origin && canMoveStudent(origin,student),'Pilih siswa yang belum tercatat hadir di sesi asal.');
+  requireInput(target && replacementSlots(origin).includes(target),'Pilih pertemuan yang masih tersedia untuk program dan jenjang yang sama.');
+  requireInput(data.reason,'Masukkan alasan ganti jadwal.');
+  const issue = studentMoveIssue(origin,target,student);
+  requireInput(!issue,issue);
+  const combined = activeRoster(target).includes(student);
+  const minutes = combined ? programMinutes(origin.subject) : 0;
   const sourceEntry = studentSessionEntry(origin,student);
   const move = {id:id(),student,from:origin.id,to:target.id,minutes,combined,reason:data.reason,approvedBy:actorName(),date:localToday(),
     sourceDate:origin.date,targetDate:target.date,before:datedSession(origin),after:minutes ? formatDate(target.date)+', '+target.start+'–'+extendedEnd(target,minutes) : datedSession(target)};
@@ -599,4 +604,18 @@ function extraTutorMinutes(tutor,period) {
     else manual += extra.minutes;
   }
   return manual + [...bySession.values()].reduce((sum,minutes) => sum+minutes,0);
+}
+
+function previewPersonalAttendance() {
+  if (!['student','tutor'].includes(state.role)) return;
+  const type = state.role;
+  const person = currentActor();
+  const session = sessionsForRole().slice().sort(bySchedule).find(item => isPersonalParticipant(item,type,person) &&
+    roomGate(item)?.opened > Date.now() && !attendanceStarted(item) && !db.payroll[item.date.slice(0,7)]);
+  if (!session) return toast('Belum ada pertemuan mendatang untuk mencoba QR.',true);
+  if (!session.attendancePlan.previewStarted) {
+    session.attendancePlan.previewStarted = Date.now();
+    save();
+  }
+  navigate('attendance/sesi/'+encodeURIComponent(session.id));
 }

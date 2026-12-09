@@ -2,12 +2,19 @@ const canViewInvoice = invoice => Boolean(invoice && (canEdit() || state.role ==
 const myInvoices = () => state.role === 'student' ? db.invoices.filter(item => item.student === currentActor()) : [];
 const billingActor = () => [state.role,currentActor()].join('|');
 let billingBatch = null;
+const billingKinds = [['monthly','Iuran bulanan gabungan'],...subjects.map(program => [program,program]),['special','Biaya khusus']];
+const billingKind = invoice => invoice.kind ?? 'monthly';
+const billingKindLabel = invoice => billingKinds.find(([key]) => key === billingKind(invoice))?.[1] ?? 'Iuran bulanan gabungan';
+const billingKindField = chosen => selectField('kind','Jenis tagihan',billingKinds,chosen);
+const billingMatch = (invoice,terms) => invoice.period === terms.period && billingKind(invoice) === terms.kind;
 
 function invoiceTerms(data) {
   const total = Number(data.total);
   requireInput(validMonth(data.period) && validDate(data.due),'Isi periode dan tanggal jatuh tempo.');
   requireInput(Number.isSafeInteger(total) && total > 0 && total <= 100000000,'Isi nominal tagihan antara Rp1 dan Rp100.000.000.');
-  return {period:data.period,due:data.due,total};
+  const kind = data.kind || 'monthly';
+  requireInput(billingKinds.some(([key]) => key === kind),'Pilih jenis tagihan yang tersedia.');
+  return {period:data.period,due:data.due,total,kind};
 }
 
 function draftBillingBatch(data) {
@@ -15,8 +22,9 @@ function draftBillingBatch(data) {
   const group = data.scope ? classById(data.scope) : null;
   requireInput(!data.scope || group,'Kelas penerima sudah tidak tersedia. Pilih kembali penerimanya.');
   const memberIds = group ? new Set(group.students) : null;
-  const eligible = activeStudents().filter(person => !memberIds || memberIds.has(person.id));
-  const existing = new Set(db.invoices.filter(item => item.period === terms.period).map(item => item.student));
+  const eligible = activeStudents().filter(person => (!memberIds || memberIds.has(person.id)) &&
+    (!subjects.includes(terms.kind) || programsFor(person).includes(terms.kind)));
+  const existing = new Set(db.invoices.filter(item => billingMatch(item,terms)).map(item => item.student));
   const recipients = eligible.filter(person => !existing.has(person.id)).sort((a,b) => a.name.localeCompare(b.name,'id'));
   return {terms,scope:data.scope || '',label:group?.name ?? 'Semua siswa aktif',recipients,skipped:eligible.length-recipients.length};
 }
@@ -29,10 +37,10 @@ function bulkInvoiceForm(existing=null) {
       ${optionList([['','Semua siswa aktif']],existing?.scope ?? '')}
       ${(db.classes ?? []).length ? `<optgroup label="Kelas">${optionList((db.classes ?? []).map(group => [group.id,group.name]),existing?.scope)}</optgroup>` : ''}
     </select>`,true)+
-    textField('period','Periode tagihan',defaults.period,{type:'month'})+
+    billingKindField(defaults.kind)+textField('period','Periode tagihan',defaults.period,{type:'month'})+
     dateField('due','Jatuh tempo',defaults.due)+
     numberField('total','Nominal per siswa (Rp)',defaults.total,1),
-    {label:'Tinjau tagihan',footer:'<p>Siswa yang sudah punya tagihan pada periode ini dilewati. Untuk nominal berbeda, buat kelompok terpisah atau gunakan Tagihan satu siswa.</p>'});
+    {label:'Tinjau tagihan',footer:'<p>Siswa yang sudah punya tagihan sejenis di periode ini dilewati. Untuk nominal berbeda, buat kelompok terpisah atau gunakan Tagihan satu siswa.</p>'});
 }
 
 function showBillingBatchReview(draft,message='') {
@@ -46,7 +54,7 @@ function showBillingBatchReview(draft,message='') {
     key:billingBatch.key,label:`Terbitkan ${recipients.length} tagihan`,submitDisabled:!recipients.length,
     before:(message ? `<div class="inline-note" role="status">${clean(message)}</div>` : '')+
       definition([['Siswa yang akan menerima',recipients.length],['Sudah punya tagihan',skipped],
-        ['Nominal per siswa',rupiah(terms.total)],['Total tagihan baru',rupiah(terms.total*recipients.length)],
+        ['Jenis tagihan',billingKindLabel(terms)],['Nominal per siswa',rupiah(terms.total)],['Total tagihan baru',rupiah(terms.total*recipients.length)],
         ['Jatuh tempo',formatDate(terms.due)]])+list+
         `<div class="actions start">${button('Ubah pengaturan','arrow-left','invoice-bulk-edit','soft')}</div>`,
   });
@@ -57,15 +65,10 @@ function submitBulkInvoiceReview(data) {
 }
 
 function withBillingWrite(operation) {
-  const execute = () => {
-    let stored = false;
-    try { stored = Boolean(localStorage.getItem(DB_KEY)); } catch {}
-    if (stored) db = readStore();
+  return withLatestDemoData(() => {
     requireInput(canEdit(),'Akun ini tidak memiliki akses pembayaran.');
     return operation();
-  };
-  const locks = globalThis.navigator?.locks;
-  return locks ? locks.request('himawari-billing',execute) : execute();
+  });
 }
 
 function publishBillingBatch(_data,key) {
@@ -110,8 +113,8 @@ function studentBillingPage() {
       ${metric('Jatuh tempo terdekat',next ? formatDate(next.due) : '—','calendar-days','t-amber',null,3)}
     </div><section class="panel animate" style="--order:4">
       ${panelHead('Daftar Tagihan')}
-      ${invoices.length ? dataRows(invoices,['Periode','Jatuh tempo','Nominal','Sisa tagihan','Status','Aksi'],item => [
-        monthLabel(item.period),formatDate(item.due),rupiah(item.total),rupiah(item.total-moneyPaid(item)),chip(invoiceStatus(item)),
+      ${invoices.length ? dataRows(invoices,['Periode','Jenis tagihan','Jatuh tempo','Nominal','Sisa tagihan','Status','Aksi'],item => [
+        monthLabel(item.period),clean(billingKindLabel(item)),formatDate(item.due),rupiah(item.total),rupiah(item.total-moneyPaid(item)),chip(invoiceStatus(item)),
         openButton('Lihat tagihan','invoice-detail',item.id),
       ]) : empty('Belum ada tagihan','Tagihan dari administrasi akan muncul di sini.')}
     </section>`;

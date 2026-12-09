@@ -65,7 +65,7 @@ function weeklySlot(session,teammate) {
 function classTeamPage() {
   const periodStart = weekStart(localToday());
   const periodEnd = addDays(periodStart,6);
-  const team = state.tab === 'team';
+  const team = canEdit() || state.tab === 'team';
   const tabs = `<nav class="team-nav" aria-label="Kelas dan tim">
     <a href="#class-team"${team ? '' : ' aria-current="page"'}>Kelas saya</a>
     <a href="#class-team/pengajar"${team ? ' aria-current="page"' : ''}>Tim pengajar</a>
@@ -78,12 +78,12 @@ function classTeamPage() {
       if (session.date >= periodStart && session.date <= periodEnd) totals.set(session.tutor,(totals.get(session.tutor) ?? 0)+1);
     }
     return pageTitle('Kelas & Tim','Cari rekan pengajar dan lihat jadwal tim.')+
-      `<section class="panel animate">${tabs}
+      `<section class="panel animate">${canEdit() ? '' : tabs}
       ${toolbar(searchBox('Cari nama atau program…'),dropdown('filter','Program pengajar',[['','Semua program'],...subjects],state.filter))}
       ${dataRows(peers,['Pengajar','Program','Minggu ini','Aksi'],(person,index) => [
         personCell(person.name,person.id === currentActor() ? 'Akun saya' : '',index),clean(subjectsForTutor(person).join(' · ')),
         chip((totals.get(person.id) ?? 0)+' sesi','blue'),
-        linkButton('Lihat jadwal',person.id === currentActor() ? 'schedule' : 'schedule/tim/'+encodeURIComponent(person.id)),
+        linkButton('Lihat jadwal',person.id === currentActor() && !canEdit() ? 'schedule' : 'schedule/tim/'+encodeURIComponent(person.id)),
       ])}</section>`;
   }
   const byClass = new Map();
