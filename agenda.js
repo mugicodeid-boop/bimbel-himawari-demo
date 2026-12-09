@@ -27,7 +27,8 @@ function weeklyAgenda() {
   return `${agendaFilters(false)}<div class="weekly-agenda">
     <div class="agenda-calendar-head"><div>
       <h2>${formatDate(first,{day:'numeric',month:'short'})} – ${formatDate(last)}</h2>
-      <p>${items.length} pertemuan · ${occupied} hari terjadwal · WIB</p>
+      <p>${state.role === 'student' ? weeklyStudentBookings(currentActor(),first).length+' dari '+WEEKLY_STUDENT_SESSIONS+' pertemuan minggu ini' :
+        items.length+' pertemuan · '+occupied+' hari terjadwal'} · WIB</p>
     </div><div class="actions">
       ${button('','chevron-left','week','small','data-key="-7" aria-label="Minggu sebelumnya"')}
       <input type="date" class="select-button small" data-control="date" aria-label="Pilih minggu jadwal" value="${state.date}" max="${addDays(today,364)}">
@@ -83,8 +84,7 @@ function classTeamPage() {
       ${dataRows(peers,['Pengajar','Program','Minggu ini','Aksi'],(person,index) => [
         personCell(person.name,person.id === currentActor() ? 'Akun saya' : '',index),clean(subjectsForTutor(person).join(' · ')),
         chip((totals.get(person.id) ?? 0)+' sesi','blue'),
-        linkButton('Lihat jadwal',person.id === currentActor() && !canEdit() ? 'schedule' : 'schedule/tim/'+encodeURIComponent(person.id))+
-          (person.id === ZAHRA_TUTOR && canViewZahraReference() ? ' '+linkButton('Referensi','schedule/referensi') : ''),
+        linkButton('Lihat jadwal',person.id === currentActor() && !canEdit() ? 'schedule' : 'schedule/tim/'+encodeURIComponent(person.id)),
       ])}</section>`;
   }
   const byClass = new Map();
@@ -106,7 +106,7 @@ function classTeamPage() {
 }
 function classMembersDetail(key) {
   const session = getSession(key);
-  if (!canOperateRoom(session)) return;
+  if (!canViewClassAttendance(session)) return;
   const roster = activeRoster(session);
   showDialog('Anggota Kelas',clean(session.title+' · '+datedSession(session)+' WIB'),
     table(['Nama siswa','Jenjang'],roster.map(person => {
@@ -296,7 +296,7 @@ function weeklyWorkload() {
     </div>`;
 }
 function sessionAttendanceDetail(session) {
-  if (!canOperateRoom(session)) return;
+  if (!canViewClassAttendance(session)) return;
   const editable = canEdit();
   const {tutor,roster,scanned,active} = attendanceSnapshot(session);
   const qr = roomGate(session);

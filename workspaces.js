@@ -23,7 +23,7 @@ function operationalDashboard() {
       openButton('Tinjau','applicant-detail',applicants[0].id) : ''],
     ['clipboard-check','Pendaftaran ditugaskan ke saya',assigned,'admissions/assigned','Lanjutkan tugas pendaftaran Anda',''],
     ['users-round','Siswa perlu penempatan',unplaced,'students/unplaced','Pilih kelas untuk siswa aktif',''],
-    ['calendar-clock','Kelas perlu jadwal',classesToPlan.length,'classes/needs-schedule','Atur dua pertemuan mingguan',classesToPlan.length ?
+    ['calendar-clock','Kelas perlu jadwal',classesToPlan.length,'classes/needs-schedule','Atur pola mingguan',classesToPlan.length ?
       openButton('Jadwalkan','class-plan',classesToPlan[0].id) : ''],
     ['scan-line','Absensi perlu dicek',flagged.length,'attendance/hari-ini/review','Periksa kelas setelah QR ditutup',flagged.length ?
       openButton('Periksa','session-attendance',flagged[0].id) : ''],
@@ -73,11 +73,11 @@ function workflowPage() {
       ['Pendaftaran','Orang tua mengisi formulir. Admin membuka antrean dan meninjau data serta program yang dipilih.','Orang Tua → Admin','admissions/pending','Buka antrean','user-round-plus'],
       ['Penempatan siswa','Admin mengaktifkan pendaftaran dan memilih kelas dengan kursi kosong. Untuk program lain, tambahkan siswa ke kelas program tersebut.','Admin','classes','Buka daftar kelas','users-round'],
       ['Jadwal mingguan','Admin menetapkan dua hari, jam, ruang, shift, dan pengajar. Jadwal langsung muncul di akun siswa dan pengajar.','Admin → Pengajar dan Siswa','schedule','Buka jadwal','calendar-days'],
-      ['Kehadiran kelas','Saat jendela absensi aktif, QR pribadi muncul. Pengajar dan siswa menunjukkan QR ke pemindai ruang. Sistem menyimpan kehadiran.','Pengajar dan Siswa → Sistem','attendance','Buka absensi','scan-line'],
+      ['Kehadiran kelas','Saat jendela absensi aktif, QR pribadi muncul. Pengajar dan siswa scan QR dari dashboard masing-masing. Sistem menyimpan kehadiran.','Pengajar dan Siswa → Sistem','attendance','Buka absensi','scan-line'],
     ],
     daily:[
       ['Lihat kelas yang akan berjalan','Admin melihat agenda dan QR aktif dari dashboard. Pengajar melihat jam, ruang, dan daftar peserta dari detail kelasnya.','Admin dan Pengajar','schedule/hari-ini','Lihat jadwal hari ini','calendar-days'],
-      ['Scan QR di ruang kelas','Pengajar dan siswa membuka QR pribadi. Pemindai ruang mencatat waktu scan dan menutup absensi sesuai jadwal.','Pengajar dan Siswa → Sistem','attendance/ruang','Buka pemindai ruang','scan-line'],
+      ['Scan QR pribadi','Pengajar dan siswa scan di akun masing-masing. Sistem mencatat waktunya dan menutup absensi sesuai jadwal.','Pengajar dan Siswa → Sistem','attendance','Lihat absensi','scan-line'],
       ['Tangani perubahan kelas','Admin bisa memindahkan satu siswa ke sesi pengganti atau menunjuk pengajar pengganti. Jadwal akun terkait ikut berubah.','Admin → Pengajar dan Siswa','schedule/changes','Buka reschedule','repeat-2'],
       ['Periksa hasil absensi','Admin membuka kelas yang perlu dicek dan mengoreksi catatan jika diperlukan. Pengajar melihat hasil scan serta progres mengajar di akun sendiri.','Sistem → Admin dan Pengajar','attendance/hari-ini/review','Lihat kelas yang perlu dicek','clipboard-check'],
     ],
@@ -102,7 +102,6 @@ function workflowPage() {
       ${panelHead('Coba Satu Kelas',clean(sample.title+' · '+datedSession(sample)+' WIB · '+sample.room+' · '+showName('tutors',sample.tutor)))}
       <div class="panel-body actions start">
         ${openButton('Lihat daftar peserta dan jadwal','session-detail',sample.id)}
-        ${button('Simulasikan QR kelas','scan-line','qr-preview','soft',`data-key="${clean(sample.id)}"`)}
       </div>
     </section>` : '');
 }

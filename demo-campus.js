@@ -74,8 +74,8 @@ function addCampusDemo(data) {
   const regular = new Map();
   for (const student of data.students) {
     if (student.status !== 'Aktif' || !/^s\d+$/.test(student.id)) continue;
-    for (const subject of programsFor(student)) {
-      if (enrolled.get(student.id)?.has(subject)) continue;
+    if (enrolled.has(student.id)) continue;
+    for (const subject of programsFor(student).slice(0,1)) {
       const level = subject === 'Persiapan UTBK' ? 'UTBK' : gradeLevel(student.grade);
       if (!sessionLevels.includes(level)) continue;
       const key = level+'|'+subject;
@@ -104,9 +104,12 @@ function addCampusDemo(data) {
       const lane = index%lanes.length;
       const wave = Math.floor(index/lanes.length);
       const day = wave%3;
-      const start = ['09:00','12:00','15:00','18:30'][Math.floor(wave/3)];
+      const shiftIndex = Math.floor(wave/3);
       const members = size+Number(i<remainder);
-      const pattern = [day,day+3].map(day => ({day,start,shift:start === '18:30' ? 'Malam' : 'Siang',room:'Ruang Kampus '+(lane+1)}));
+      const pattern = [day,day+3].map(day => {
+        const start = (day === 5 ? ['09:00','10:30','12:00','13:30'] : ['13:30','15:00','16:30','18:00'])[shiftIndex];
+        return {day,start,shift:start >= '18:00' ? 'Malam' : 'Siang',room:'Ruang Kampus '+(lane+1)};
+      });
       groups.push({id:id(),name:subject+' '+level+' · '+String(++index).padStart(2,'0'),subject,level,
         tutor:lanes[lane].id,capacity:classCapacity(level),students:students.slice(offset,offset+members),pattern,weekly:{from,through}});
       offset += members;
@@ -177,4 +180,68 @@ function addCampusInvoices(data,members,period) {
     data.invoices.push({id:id(),student:student.id,period,due,total:amount,payments,kind:'monthly'});
     number++;
   }
+}
+
+function updateDemoTutorSchedules(data) {
+  if (data.demoTutorSchedulesUpdated) return false;
+  const today = localToday();
+  // Older demo data put Alya in two regular programs at once. Keep the established math plan.
+  const english = data.classes?.find(group => group.name === 'Bahasa Inggris SMP' &&
+    group.tutor === 't2' && group.pattern?.length === 2 && group.pattern.every(slot =>
+      [1,4].includes(slot.day) && slot.start === '14:00' && slot.room === 'Ruang B'));
+  const math = data.classes?.find(group => group.name === 'Matematika SMP A' && group.students.includes('s1') && group.pattern?.length === 2);
+  if (english && math && english.students.includes('s1')) {
+    english.students = english.students.filter(student => student !== 's1');
+    for (const session of classSessions(english)) {
+      if (!isEditableClassSession(session)) continue;
+      session.students = sessionRoster(session).filter(student => student !== 's1');
+      session.student = session.students[0] ?? '';
+    }
+  }
+
+  syncWeeklySchedules();
+
+  const rhythm = [
+    [[0,'14:30'],[3,'16:30']], [[1,'15:00'],[5,'10:30']], [[2,'15:00'],[4,'18:30']],
+    [[0,'14:00'],[5,'09:00']], [[1,'18:00'],[4,'15:30']], [[1,'16:30'],[4,'14:00']],
+    [[0,'17:30'],[5,'12:00']], [[2,'18:00'],[5,'13:30']],
+  ];
+  const roster = data.tutors.filter(tutor => /^t[1-8]$/.test(tutor.id) && tutor.status === 'Aktif');
+  for (const tutor of roster) {
+    const index = Number(tutor.id.slice(1))-1;
+    const pattern = rhythm[index].map(([day,start]) => ({
+      day,start,shift:start >= '18:00' ? 'Malam' : 'Siang',room:'Ruang '+(index%4+1),
+    }));
+    const groups = (data.classes ?? []).filter(group => / · (?:Contoh )?\d{2}$/.test(group.name) &&
+      group.students.length && subjectsForTutor(tutor).includes(group.subject) && group.pattern?.length === 2 &&
+      (group.pattern.every(slot => /^Ruang (?:Kampus|Contoh) \d+$/.test(slot.room) && !slot.tutor)) &&
+      !group.weekly?.tryoutDate && (/^kampus-pengajar-/.test(group.tutor) || /^Pengajar Contoh /.test(showName('tutors',group.tutor))));
+    for (const group of groups) {
+      if (replaceExamplePattern(data,group,tutor.id,pattern,today)) break;
+    }
+  }
+  data.demoTutorSchedulesUpdated = true;
+  return true;
+}
+
+function replaceExamplePattern(data,group,tutor,pattern,today) {
+  const from = addDays(today,1);
+  const through = group.weekly?.through > weeklyHorizon(from) ? group.weekly.through : weeklyHorizon(from);
+  const upcoming = classSessions(group).filter(session => session.date >= from);
+  if (!upcoming.length || upcoming.some(session => !isEditableClassSession(session) || data.changes.some(item => item.session === session.id) ||
+    data.covers.some(item => item.session === session.id))) return false;
+  const removed = new Set(upcoming.map(item => item.id));
+  const retained = data.sessions.filter(item => !removed.has(item.id));
+  const proposal = {...group,tutor,pattern};
+  const slots = draftRecurringSessions(proposal,from,through,retained);
+  if (!slots.length) return false;
+  let published;
+  try {
+    published = validateRecurringSessions(slots,retained,group.qr ?? {before:10,after:20});
+  } catch {
+    return false;
+  }
+  data.sessions = [...retained,...published];
+  Object.assign(group,{tutor,pattern,weekly:{from,through}});
+  return true;
 }

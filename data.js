@@ -9,7 +9,7 @@ const programsLabel = person => programsFor(person).join(' · ');
 const subjectsForTutor = tutor => tutor?.subjects?.length ? tutor.subjects : tutor?.subject ? [tutor.subject] : [];
 const shifts = ['Siang','Malam'];
 const sessionShift = session => session.shift || (session.start >= '17:00' ? 'Malam' : 'Siang');
-const WEEKLY_PROGRAM_SESSIONS = 2;
+const WEEKLY_STUDENT_SESSIONS = 2;
 
 const people = [
   ['Alya Putri', '8 SMP', 'Matematika', 'Rina Putri'], ['Raka Pratama', '10 SMA', 'Bahasa Inggris', 'Fajar Pratama'],

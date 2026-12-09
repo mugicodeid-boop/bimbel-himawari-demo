@@ -30,10 +30,6 @@ const demoRoles = ['owner','admin','tutor','student'];
 const DB_KEY = 'himawari-demo-v1';
 const DEMO_ROLE_KEY = 'himawari-demo-role';
 const demoAccountKey = role => 'himawari-demo-account-'+role;
-const STATION_ROOM_KEY = 'himawari-station-room';
-function storedStationRoom() {
-  try { return sessionStorage.getItem(STATION_ROOM_KEY) ?? ''; } catch { return ''; }
-}
 const byId = id => document.getElementById(id);
 const main = byId('view');
 const publicView = byId('public-view');
@@ -135,7 +131,7 @@ function setDemoRole(role) {
   }
 }
 const state = {
-  role:getDemoRole(), page:'dashboard', stationMode:false, stationRoom:storedStationRoom(), agendaTutor:'', agendaLevel:'', attendanceFocus:'', teamTutor:'', sidebar:false, popover:'', q:'', pageIndex:0, filter:'', tab:'',
+  role:getDemoRole(), page:'dashboard', agendaTutor:'', agendaLevel:'', attendanceFocus:'', teamTutor:'', sidebar:false, popover:'', q:'', pageIndex:0, filter:'', tab:'',
   date:DEMO_DAY, period:DEMO_MONTH, reportStudent:'s1', unread:true, dateOnly:false, analyticsAttendance:'student', analyticsPeriod:DEMO_MONTH, section:'', enrollmentProgram:'', enrollmentReceipt:null,
   demoAccounts:Object.fromEntries(selectableDemoAccounts.map(role => {
     try { return [role,sessionStorage.getItem(demoAccountKey(role))]; } catch { return [role,'']; }
@@ -230,7 +226,10 @@ function viewFromHash() {
     history.replaceState(null,'',isOwner() ? '#operations' : '#dashboard');
     return viewFromHash();
   }
-  state.stationMode = route === 'attendance' && parameter === 'ruang' && canEdit();
+  if (route === 'attendance' && parameter === 'ruang') {
+    history.replaceState(null,'','#attendance');
+    return viewFromHash();
+  }
   if (['','beranda','program','cara-daftar','daftar'].includes(route)) {
     const isEnrollment = route === 'daftar';
     const program = isEnrollment ? subjects.find(item => encodeURIComponent(item) === parameter) ?? '' : '';
@@ -249,7 +248,6 @@ function viewFromHash() {
   const tabLink = permitted && canEdit() && page === 'schedule' && ['changes','covers','extras'].includes(parameter) ? parameter :
     permitted && page === 'schedule' && (parameter === 'hari-ini' || agendaLink && subview === 'room' && canEdit()) ? 'daily' :
     permitted && canEdit() && page === 'schedule' && parameter === 'beban' ? 'workload' :
-    permitted && page === 'schedule' && parameter === 'referensi' && canViewZahraReference() ? 'reference' :
     permitted && page === 'workflows' && ['daily','monthly'].includes(parameter) ? parameter :
     permitted && page === 'class-team' && parameter === 'pengajar' ? 'team' : '';
   const teamTutor = permitted && page === 'schedule' && (canEdit() || state.role === 'tutor') && parameter === 'tim' &&
@@ -274,7 +272,6 @@ function viewFromHash() {
       classScope:page === 'classes' && operationalLink ? parameter : '',
       admissionAssignee:page === 'admissions' && parameter === 'assigned' ? (subview || currentActor()) : '',
       scheduleWorkload:page === 'schedule' && parameter === 'beban',
-      referenceDay:tabLink === 'reference' && /^[0-5]$/.test(subview) ? Number(subview) : 0,
       adminActivity:page === 'settings' && parameter === 'activity' ? (subview || 'all') : '',
       agendaTutor:'',agendaLevel:'',agendaRoom:linkedRoom ? roomKey(linkedRoom.room) : '',agendaShift:'',agendaGroup:linkedRoom ? 'room' : '',
       studentProgram:'',studentLevel:'',studentClass:'',attendanceFocus:page === 'attendance' && ['review','active'].includes(subview) && canEdit() ? subview : '',
@@ -305,7 +302,6 @@ function refreshChrome() {
   document.querySelector('.menu-toggle').setAttribute('aria-expanded',String(state.sidebar));
   refreshPopover();
 }
-const isStationView = () => state.page === 'attendance' && state.stationMode && canEdit();
 const views = {dashboard,operations:operationalDashboard,workflows:workflowPage,teaching:teachingPage,'class-team':classTeamPage,classes:classLanding,students,admissions,tutors,schedule,attendance,points,billing,'my-billing':studentBillingPage,payroll,
   reports,'parent-reports':reports,settings:settingsPage,backup,access:unavailableAccount};
 function contextNavigation() {
@@ -321,15 +317,6 @@ function contextNavigation() {
     `<a href="#${page}"${page === state.page ? ' aria-current="page"' : ''}>${labels[page] ?? pageCatalog[page].label}</a>`).join('')}</nav>`;
 }
 function render(full, keepControl) {
-  const existingStation = main.querySelector('#room-station');
-  if (existingStation && isStationView()) {
-    updateStationPanel();
-    return;
-  }
-  if (existingStation) {
-    stopCamera();
-    main.replaceChildren();
-  }
   const scroll = window.scrollY;
   document.body.dataset.role = state.role;
   const publicPage = ['landing','enrollment','demo-entry'].includes(state.page);
@@ -355,8 +342,7 @@ function render(full, keepControl) {
   main.classList.toggle('static-update',!full);
   main.innerHTML = contextNavigation()+views[state.page]();
   icons();
-  if (isStationView()) mountAutoRoomStation();
-  else updatePersonalPanel();
+  updatePersonalPanel();
   if (full) window.scrollTo(0,0);
   else window.scrollTo(0,scroll);
   if (expected) {
@@ -384,6 +370,7 @@ function refreshPopover() {
   byId('popover').innerHTML = state.popover ? `<div class="popover">${content}</div>` : '';
 }
 function showDialog(title, caption, html) {
+  stopCamera();
   state.popover = '';
   refreshPopover();
   dialog.setAttribute('aria-labelledby','modal-title');
@@ -393,17 +380,13 @@ function showDialog(title, caption, html) {
 }
 function dismiss() {
   billingBatch = null;
+  stopCamera();
   if (dialog.open) dialog.close();
 }
 function handleControl(e) {
   const control = e.target.dataset.control;
   if (!control || (control === 'q') !== (e.type === 'input')) return;
   const value = e.target.value;
-  if (control === 'stationRoom') {
-    setStationRoom(value);
-    updateStationPanel();
-    return;
-  }
   if (control === 'period' && state.page === 'dashboard' && state.role === 'owner') state.analyticsPeriod = value;
   if (control === 'date') {
     if (!value && state.page === 'schedule') return;
@@ -415,6 +398,7 @@ function handleControl(e) {
   render(false,e.target);
 }
 window.addEventListener('hashchange', () => {
+  if (dialog.open) dismiss();
   viewFromHash();
   if (!dialog.open) (publicView.hidden ? main : publicView).focus({preventScroll:true});
 });
@@ -436,7 +420,9 @@ document.addEventListener('keydown',e => {
   }
 });
 window.addEventListener('pagehide',stopCamera);
+dialog.addEventListener('close',stopCamera);
 dialog.addEventListener('cancel',() => {
+  stopCamera();
   billingBatch = null;
 });
 dialog.addEventListener('click',e => {
@@ -448,10 +434,11 @@ const addAgenda = !db.agendaExampleAdded;
 addAgendaExamples(db);
 const sampleClassesAdded = addWeeklyDemoClasses(db);
 const campusAdded = addCampusDemo(db);
+const tutorSchedulesChanged = updateDemoTutorSchedules(db);
 const recurringAdded = syncWeeklySchedules();
 const schedulesAdded = initializeQrSchedules(db);
 const schedulesClosed = settleRoomAttendance();
-if (addAgenda || sampleClassesAdded || campusAdded || recurringAdded || schedulesAdded || schedulesClosed) save();
+if (addAgenda || sampleClassesAdded || campusAdded || tutorSchedulesChanged || recurringAdded || schedulesAdded || schedulesClosed) save();
 viewFromHash();
 window.addEventListener('storage',event => {
   if (event.key !== DB_KEY || !event.newValue) return;
@@ -464,6 +451,7 @@ window.addEventListener('storage',event => {
     return;
   }
   if (settleRoomAttendance()) save();
-  if (!dialog.open || isStationView()) render(false);
+  if (!dialog.open) render(false);
+  updatePersonalPanel();
 });
 setInterval(refreshAttendanceWorkflow,1000);
