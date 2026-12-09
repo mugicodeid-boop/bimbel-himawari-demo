@@ -59,7 +59,7 @@ function weeklySlot(session,teammate) {
     ${isAdmin ? `<p>${clean(showName('tutors',session.tutor))}</p>` : ''}
     <div class="agenda-slot-meta">${chip(shift,shift === 'Malam' ? 'violet' : 'blue')}${replaced ? chip('Pengganti') : ''}
       ${moved ? chip(RESCHEDULED) : ''}</div>
-    ${teammate ? '' : openButton('Detail sesi','session-detail',session.id)}
+    ${teammate && !isAdmin ? '' : openButton('Detail sesi','session-detail',session.id)}
   </article>`;
 }
 function classTeamPage() {
@@ -162,37 +162,42 @@ function attendanceSnapshot(session) {
   const scanned = active.filter(item => wasPresent(item.entry)).length;
   return {tutor,roster,active,scanned};
 }
-function agendaDayPicker(page,items) {
+function agendaDayPicker(page,items,isWeek = false) {
   const first = weekStart(state.date);
   const dates = Array.from({length:7},(_,i) => addDays(first,i));
   return `<div class="agenda-calendar">
     <div class="agenda-calendar-head">
-      <div><h2>${fullDay(state.date)}</h2><p>Waktu Indonesia Barat</p></div>
+      <div><h2>${isWeek ? formatDate(first,{day:'numeric',month:'short'})+' – '+formatDate(addDays(first,6)) : fullDay(state.date)}</h2><p>Waktu Indonesia Barat</p></div>
       <div class="actions">
         ${button('','chevron-left','week','small','data-key="-7" aria-label="Minggu sebelumnya"')}
         <input type="date" class="select-button small" data-control="date" aria-label="Pilih tanggal ${page}" value="${state.date}">
         ${button('','chevron-right','week','small','data-key="7" aria-label="Minggu berikutnya"')}
-        ${button('Hari ini','calendar-days','choose-date','small',`data-key="${localToday()}"`)}
+        ${button(isWeek ? 'Minggu ini' : 'Hari ini','calendar-days','choose-date','small',`data-key="${localToday()}"`)}
       </div>
     </div>
-    <div class="week">${dates.map(date => {
+    ${isWeek ? '' : `<div class="week">${dates.map(date => {
       const count = items.filter(item => item.date === date).length;
       return `<button type="button" class="day" data-action="choose-date" data-key="${date}" aria-pressed="${date === state.date}" aria-label="${fullDay(date)}, ${count} kelas">
         <span>${formatDate(date,{weekday:'short'})}</span><strong>${Number(date.slice(-2))}</strong>
         <span class="agenda-day-count">${count ? count+' kelas' : '—'}</span></button>`;
-    }).join('')}</div>
+    }).join('')}</div>`}
   </div>`;
 }
 function agendaItems(items) {
   return items.filter(item => (!state.agendaTutor || item.tutor === state.agendaTutor) &&
-    (!state.agendaLevel || sessionLevel(item) === state.agendaLevel)).sort(bySchedule);
+    (!state.agendaLevel || sessionLevel(item) === state.agendaLevel) &&
+    (!state.agendaRoom || roomKey(item.room) === state.agendaRoom) &&
+    (!state.agendaShift || sessionShift(item) === state.agendaShift)).sort(bySchedule);
 }
 function agendaFilters(attendanceMode) {
   if (!canEdit()) return '';
   const tutors = db.tutors.map(item => [item.id,item.name]).sort((a,b) => a[1].localeCompare(b[1]));
+  const rooms = [...new Map(db.sessions.map(item => [roomKey(item.room),item.room])).entries()].sort((a,b) => a[1].localeCompare(b[1],'id'));
   return `<div class="agenda-filters">
     <label>Pengajar ${dropdown('agendaTutor','Filter pengajar',[['','Semua pengajar'],...tutors],state.agendaTutor)}</label>
     <label>Jenjang ${dropdown('agendaLevel','Filter jenjang',[['','Semua jenjang'],...sessionLevels],state.agendaLevel)}</label>
+    <label>Ruang ${dropdown('agendaRoom','Filter ruang',[['','Semua ruang'],...rooms],state.agendaRoom)}</label>
+    ${attendanceMode ? '' : `<label>Shift ${dropdown('agendaShift','Filter shift',[['','Semua shift'],...shifts],state.agendaShift)}</label>`}
     ${attendanceMode ? `<label>Status ${dropdown('attendanceFocus','Filter status absensi',[['','Semua kelas'],['active','QR aktif'],['review','Perlu dicek']],state.attendanceFocus)}</label>` : ''}
   </div>`;
 }
@@ -211,7 +216,7 @@ function agendaSlot(session,attendanceMode) {
     <div class="agenda-time"><strong>${session.start}–${end}</strong><small>${startMinute(end)-startMinute(session.start)} menit</small></div>
     <div class="agenda-slot-main">
       <div class="agenda-slot-title">${tile(classIcon(session.subject),classColor(session.subject))}<div><h3>${clean(session.title)}</h3>
-      <p>${clean(session.subject)} · ${clean(session.room)}${attendanceMode ? ' · '+clean(showName('tutors',session.tutor)) : ''}</p></div></div>
+      <p>${clean(session.subject)} · ${clean(session.room)}${attendanceMode || state.agendaGroup === 'room' ? ' · '+clean(showName('tutors',session.tutor)) : ''}</p></div></div>
       <div class="agenda-slot-meta">${level ? chip(level,'blue') : chip('Jenjang belum diatur')}${attendanceMode ? chip(sessionShift(session),'violet') : ''}
         ${chip(moved ? RESCHEDULED : agendaQrStatus(session))}
         ${snapshot && attendanceNeedsReview(session,snapshot) ? chip('Perlu dicek','amber') : ''}</div>
@@ -223,13 +228,15 @@ function agendaSlot(session,attendanceMode) {
 }
 function agendaGroups(items,attendanceMode) {
   if (attendanceMode || !canEdit()) return `<div class="agenda-groups">${items.map(item => agendaSlot(item,attendanceMode)).join('')}</div>`;
-  const tutors = new Map();
+  const grouped = new Map();
+  const byRoom = state.agendaGroup === 'room';
   for (const item of items) {
-    if (!tutors.has(item.tutor)) tutors.set(item.tutor,[]);
-    tutors.get(item.tutor).push(item);
+    const key = byRoom ? roomKey(item.room) : item.tutor;
+    if (!grouped.has(key)) grouped.set(key,[]);
+    grouped.get(key).push(item);
   }
-  return `<div class="agenda-groups">${Array.from(tutors,([tutor,slots]) => `<section class="agenda-tutor">
-    <header>${personCell(showName('tutors',tutor))}${chip(slots.length+' kelas','blue')}</header>
+  return `<div class="agenda-groups">${Array.from(grouped,([key,slots]) => `<section class="agenda-tutor">
+    <header>${personCell(byRoom ? slots[0].room : showName('tutors',key))}${chip(slots.length+' kelas','blue')}</header>
     ${shifts.map(shift => {
       const group = slots.filter(slot => sessionShift(slot) === shift);
       return group.length ? `<div class="agenda-shift"><h3>${icon(shift === 'Malam' ? 'moon' : 'sun')} ${shift}</h3>
@@ -250,11 +257,42 @@ function agendaPanel(attendanceMode = false) {
     <span>${icon('scan-line')} <strong>${active.length}</strong> QR aktif</span>
     <span>${icon('circle-alert')} <strong>${review.length}</strong> perlu dicek</span>
   </div>` : '';
-  return agendaFilters(attendanceMode)+agendaDayPicker(page,items)+`<div class="agenda-results">${summary}
+  const grouping = !attendanceMode && canEdit() ? toolbar('',dropdown('agendaGroup','Kelompokkan agenda',
+    [['','Per pengajar'],['room','Per ruang']],state.agendaGroup)) : '';
+  return agendaFilters(attendanceMode)+agendaDayPicker(page,items)+`<div class="agenda-results">${summary}${grouping}
     ${rows.length ? agendaGroups(rows,attendanceMode) : day.length ? empty('Tidak ada kelas dengan status ini','Pilih status lain untuk melihat absensi.') :
       empty('Belum ada kelas pada tanggal ini','Pilih tanggal lain atau ubah filter.')}
     ${!day.length && next ? `<div class="agenda-next">${button('Lihat '+fullDay(next.date),'arrow-right','choose-date','soft',`data-key="${next.date}"`)}</div>` : ''}
   </div>`;
+}
+function weeklyWorkload() {
+  const start = weekStart(state.date);
+  const end = addDays(start,6);
+  const week = agendaItems(db.sessions.filter(item => item.date >= start && item.date <= end));
+  const tutorTotals = new Map();
+  const rooms = new Map();
+  for (const item of week) {
+    if (!tutorTotals.has(item.tutor)) tutorTotals.set(item.tutor,{day:0,night:0,minutes:0});
+    const tutor = tutorTotals.get(item.tutor);
+    tutor[sessionShift(item) === 'Siang' ? 'day' : 'night']++;
+    tutor.minutes += startMinute(agendaEnd(item))-startMinute(item.start);
+    const key = roomKey(item.room);
+    if (!rooms.has(key)) rooms.set(key,{name:item.room,days:new Set(),count:0,first:item});
+    const room = rooms.get(key);
+    room.days.add(item.date);
+    room.count++;
+  }
+  return agendaFilters(false)+agendaDayPicker('beban jadwal',week,true)+
+    `<div class="workload-grid">
+      <section class="panel">${panelHead('Pembagian pengajar','Jumlah pertemuan dan waktu terjadwal per pengajar.')}
+        ${table(['Pengajar','Siang','Malam','Jam terjadwal'],[...tutorTotals]
+          .sort((a,b) => b[1].minutes-a[1].minutes).map(([key,item]) => [
+            linkButton(clean(showName('tutors',key)),'schedule/tim/'+encodeURIComponent(key)+'/'+start),item.day,item.night,
+            Math.floor(item.minutes/60)+' j '+item.minutes%60+' mnt']))}</section>
+      <section class="panel">${panelHead('Pemakaian ruang','Cek ruang yang dipakai dan lihat susunan kelasnya.')}
+        ${table(['Ruang','Hari terpakai','Pertemuan'],[...rooms].sort((a,b) => b[1].count-a[1].count).map(([key,item]) => [
+          linkButton(clean(item.name),'schedule/'+item.first.date+'/room/'+encodeURIComponent(key)),item.days.size,item.count]))}</section>
+    </div>`;
 }
 function sessionAttendanceDetail(session) {
   if (!canOperateRoom(session)) return;

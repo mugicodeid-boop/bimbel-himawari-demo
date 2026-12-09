@@ -67,6 +67,7 @@ function studentForm(item) {
 function studentDetail(item) {
   if (!item) return;
   const groups = (db.classes ?? []).filter(group => group.students.includes(item.id));
+  const pending = pendingProgramsByStudent().get(item.id) ?? [];
   showDialog(clean(item.name),clean(programsLabel(item))+' · '+clean(item.grade),
     definition([['Sekolah',item.school],['Orang tua / wali',item.parent],['Kontak wali',item.contact],['Bergabung',formatDate(item.joined)],['Status',item.status],['Saldo poin',pointsBalance(item.id)]])+
     '<h3 class="dialog-subheading">Kelas yang Diikuti</h3>'+
@@ -74,17 +75,56 @@ function studentDetail(item) {
       const next = classSessions(group).find(session => activeRoster(session).includes(item.id) && sessionTimes(session).end > Date.now());
       return [clean(group.name),next ? clean(datedSession(next))+' WIB' : 'Belum ada jadwal',openButton('Buka kelas','class-detail',group.id)];
     })) : '<p>Belum terdaftar di kelas tetap.</p>')+
-    dialogActions(openButton('Edit profil','student-form',item.id)));
+    dialogActions(openButton('Edit profil','student-form',item.id)+(pending.length ? openButton('Tempatkan ke kelas','place-student',item.id) : '')));
+}
+function eligiblePlacementClasses(person) {
+  const pending = pendingProgramsByStudent().get(person.id);
+  const upcoming = upcomingClassSessions();
+  return (db.classes ?? []).filter(group => pending?.includes(group.subject) && classMatches(person,group) &&
+    group.students.length < group.capacity && upcoming.has(group.id) && !group.weekly?.issue);
+}
+function placeStudentForm(key) {
+  const person = pick('students',key);
+  if (person?.status !== 'Aktif') return;
+  const options = eligiblePlacementClasses(person);
+  formDialog('Tempatkan siswa',clean(person.name),'place-student',
+    selectField('group','Kelas tujuan',[['','Pilih kelas'],...options.map(group => [group.id,group.name+' · '+(group.capacity-group.students.length)+' kursi kosong'])]),
+    {key,label:'Masukkan ke kelas',submitDisabled:!options.length,before:options.length ? '' : '<div class="inline-note">Belum ada kelas dengan program, jenjang, jadwal, dan kursi yang sesuai.</div>'});
+}
+function submitPlaceStudent(data,key) {
+  const person = pick('students',key);
+  const group = classById(data.group);
+  requireInput(person && group && eligiblePlacementClasses(person).includes(group),'Pilih kelas yang masih sesuai dan memiliki kursi kosong.');
+  applyClassRoster(group,[...group.students,person.id]);
+  auditAndRender(person.name+' masuk '+group.name+'.','user-round-plus');
 }
 function applicantForm() {
   formDialog('Pendaftaran Baru','Masukkan data calon siswa dan orang tua atau wali.','applicant',personFields({})+dateField('date','Tanggal pendaftaran')+notesField('note','Catatan tindak lanjut','',true));
 }
 function applicantDetail(item) {
   if (!item) return;
+  const responsible = pick('admins',item.assignedAdmin);
   const review = item.status === 'Disetujui' && item.studentId ? openButton('Buka profil siswa','student-detail',item.studentId) :
-    ['Disetujui','Ditolak'].includes(item.status) ? '' : openButton('Perbarui status','applicant-review',item.id)+openButton('Aktifkan siswa','activate-form',item.id);
+    ['Disetujui','Ditolak'].includes(item.status) ? '' : openButton('Perbarui status','applicant-review',item.id)+openButton('Aktifkan siswa','activate-form',item.id)+
+    (isOwner() ? openButton('Tugaskan ke Admin','assign-applicant',item.id) : '');
   showDialog(clean(item.name),clean(programsLabel(item))+' · '+clean(item.grade),
-    definition([['Sekolah',item.school],['Wali',item.parent],['Kontak',item.contact],['Tanggal daftar',formatDate(item.date)],['Sumber',item.source === 'online' ? 'Formulir publik' : 'Input internal'],['Status',item.status],['Catatan',item.note || '—']])+dialogActions(review));
+    definition([['Sekolah',item.school],['Wali',item.parent],['Kontak',item.contact],['Tanggal daftar',formatDate(item.date)],['Sumber',item.source === 'online' ? 'Formulir publik' : 'Input internal'],['Status',item.status],['Penanggung jawab',responsible?.name ?? 'Belum ditugaskan'],['Catatan',item.note || '—']])+dialogActions(review));
+}
+function assignApplicantForm(key) {
+  const item = pick('applicants',key);
+  if (!item || !isOpenApplicant(item)) return;
+  formDialog('Tugaskan pendaftaran',clean(item.name),'assign-applicant',
+    selectField('assignee','Admin penanggung jawab',[['','Belum ditugaskan'],...db.admins.filter(account => account.status === 'Aktif')
+      .map(account => [account.id,account.name])],item.assignedAdmin ?? '',true),{key,label:'Simpan penugasan'});
+}
+function submitAssignApplicant(data,key) {
+  const item = pick('applicants',key);
+  const responsible = pick('admins',data.assignee);
+  requireInput(item && isOpenApplicant(item),'Pendaftaran ini sudah selesai.');
+  requireInput(!data.assignee || responsible?.status === 'Aktif','Pilih akun Admin aktif.');
+  item.assignedAdmin = responsible?.id ?? '';
+  auditAndRender(responsible ? 'Pendaftaran '+item.name+' ditugaskan ke '+responsible.name+'.' :
+    'Pendaftaran '+item.name+' dikembalikan ke antrean bersama.','user-round-plus');
 }
 function activateForm(item) {
   if (!item || ['Disetujui','Ditolak'].includes(item.status)) return;
@@ -375,7 +415,7 @@ function searchResults(value) {
   icons();
 }
 function adminForm() {
-  formDialog('Tambah Admin','Akun demo baru bisa langsung dipilih dari menu profil Admin.','admin-add',
+  formDialog('Tambah Admin','Akun baru bisa dipilih dari pintu masuk demo, pada kartu Admin.','admin-add',
     textField('name','Nama admin','',{attrs:'maxlength="65"'})+
     textField('email','Email akun','',{type:'email',attrs:'maxlength="120"'}),{label:'Tambah admin'});
 }
@@ -391,9 +431,11 @@ function adminAccessForm(key) {
   const account = pick('admins',key);
   if (!account) return;
   const active = account.status === 'Aktif';
+  const assigned = db.applicants.filter(item => item.assignedAdmin === key && isOpenApplicant(item)).length;
   formDialog(active ? 'Cabut Akses Admin' : 'Aktifkan Kembali Admin',clean(account.name)+' · '+clean(account.email),'admin-access','',
     {key,label:active ? 'Cabut akses' : 'Aktifkan akses',footer:`<input type="hidden" name="status" value="${active ? 'Dicabut' : 'Aktif'}">`,before:active ?
-      '<p>Akun ini akan keluar dari ruang kerja Admin. Riwayat pekerjaan tetap tersimpan.</p>' :
+      `<p>Akun akan keluar dari ruang kerja Admin. Riwayat aktivitas tetap tersimpan.</p>
+        ${assigned ? `<p>${assigned} pendaftaran terbuka akan kembali ke antrean bersama.</p>` : ''}` :
       '<p>Akun ini akan bisa mengakses ruang kerja Admin kembali.</p>'});
 }
 function submitAdminAccess(data,key) {
@@ -403,6 +445,11 @@ function submitAdminAccess(data,key) {
   requireInput(['Aktif','Dicabut'].includes(data.status),'Pilih perubahan akses yang valid.');
   if (account.status === data.status) return dismiss();
   account.status = data.status;
+  if (data.status === 'Dicabut') {
+    for (const item of db.applicants) {
+      if (item.assignedAdmin === key && isOpenApplicant(item)) item.assignedAdmin = '';
+    }
+  }
   auditAndRender((data.status === 'Dicabut' ? 'Akses admin dicabut · ' : 'Akses admin diaktifkan · ')+account.name,'user-round',true);
 }
 function openSearch() {
@@ -572,13 +619,19 @@ function upsert(items, key, values) {
   if (existing) Object.assign(existing,values);
   else items.unshift({...values,id:id()});
 }
+const roomKey = room => room.trim().replace(/\s+/g,' ').toLowerCase();
 function validateSession(item, key = '', checkWeekly = false, pool = db.sessions) {
   const tutor = db.tutors.find(t => t.id === item.tutor && t.status === 'Aktif');
   requireInput(item.title && item.room && validDate(item.date) && validSessionTime(item.start) && validSessionTime(item.end) && item.start < item.end,'Isi nama sesi dan ruang. Jam selesai harus setelah jam mulai.');
   requireInput(tutor && subjectsForTutor(tutor).includes(item.subject),'Pilih tutor aktif yang mengampu mata pelajaran sesi.');
-  requireInput(!pool.some(other => other.id !== key && other.date === item.date && timesOverlap(withExtensions(other),withExtensions(item)) &&
-    (other.tutor === item.tutor || activeRoster(other).some(student => sessionRoster(item).includes(student)) || other.room.toLowerCase() === item.room.toLowerCase())),
-    'Jadwal bentrok dengan sesi lain untuk tutor, siswa, atau ruang yang dipilih.');
+  const roster = new Set(sessionRoster(item));
+  for (const other of pool) {
+    if (other.id === key || other.date !== item.date || !timesOverlap(withExtensions(other),withExtensions(item))) continue;
+    const reason = other.tutor === item.tutor ? 'Pengajar '+showName('tutors',item.tutor)+' sudah mengajar' :
+      roomKey(other.room) === roomKey(item.room) ? 'Ruang '+other.room.replace(/^ruang\s+/i,'')+' sudah terpakai' :
+      activeRoster(other).some(student => roster.has(student)) ? 'Ada siswa yang sudah terjadwal' : '';
+    if (reason) throw new Error(reason+' di kelas '+other.title+' ('+other.start+'–'+agendaEnd(other)+' WIB).');
+  }
   if (checkWeekly) validateWeeklyProgram(item,key,pool);
 }
 function submitStudent(data,key) {
@@ -648,6 +701,8 @@ function submitTutor(data,key) {
   const assigned = [...new Set(data.subjects ?? [data.subject])].filter(item => subjects.includes(item));
   requireInput(assigned.length,'Pilih minimal satu program yang diajar.');
   const upcomingPrograms = db.sessions.filter(item => item.tutor === key && sessionTimes(item).end > Date.now()).map(item => item.subject);
+  requireInput(data.status !== 'Nonaktif' || !upcomingPrograms.length,
+    'Alihkan pertemuan yang masih terjadwal sebelum menonaktifkan pengajar.');
   requireInput(upcomingPrograms.every(item => assigned.includes(item)),'Pindahkan kelas mendatang sebelum menghapus program pengajarnya.');
   upsert(db.tutors,key,{...data,subject:assigned[0],subjects:assigned});
   auditAndRender((key ? 'Profil tutor diperbarui · ' : 'Tutor ditambahkan · ')+data.name,'graduation-cap',true);
@@ -840,7 +895,7 @@ function completeRestore() {
 }
 
 const ownerManagement = new Set([
-  'admin-form','admin-add','admin-access-form','admin-access',
+  'admin-form','admin-add','admin-access-form','admin-access','assign-applicant',
   'tutor-form','tutor-detail','tutor','employee-form','employee-detail','employee','staff-export','staff-pdf',
   'rates-form','rates','payroll-final','finalize','payroll-export','payroll-pdf','backup-export','backup-form','restore',
   'reset-dialog','reset',
@@ -851,9 +906,12 @@ const managementForms = {
   'invoice-bulk-publish':publishBillingBatch,
   'admin-add':submitAdmin,
   'admin-access':submitAdminAccess,
+  'place-student':submitPlaceStudent,
+  'assign-applicant':submitAssignApplicant,
   'class-create':submitClass,
   'class-roster':submitClassRoster,
   'class-plan':submitClassPlan,
+  'class-plan-publish':publishClassPlan,
   'class-settings':submitClassSettings,
   'class-admit':submitClassAdmission,
   'class-demo':loadClassScaleDemo,
@@ -865,7 +923,8 @@ const managementForms = {
   review:(data,key) => {
     const item = db.applicants.find(entry => entry.id === key);
     requireInput(item && ['Menunggu','Ditinjau'].includes(item.status),'Pendaftaran sudah diproses.');
-    Object.assign(item,data);
+    requireInput(['Menunggu','Ditinjau','Ditolak'].includes(data.status),'Pilih status pendaftaran yang valid.');
+    Object.assign(item,{status:data.status,note:data.note});
     auditAndRender('Status pendaftaran diperbarui.','user-round-plus');
   },
   rates:data => {
@@ -883,6 +942,8 @@ async function handleSubmit(event) {
   if (!form.dataset.form) return;
   event.preventDefault();
   if (processingForms.has(form)) return;
+  const lastError = form.querySelector('[data-form-error]');
+  if (lastError) lastError.hidden = true;
   const data = Object.fromEntries(Array.from(new FormData(form),([key,value]) => [key,typeof value === 'string' ? value.trim() : value]));
   const action = form.dataset.form;
   const submit = form.querySelector('button[type="submit"]');
@@ -891,16 +952,18 @@ async function handleSubmit(event) {
   try {
     if (['student','applicant','public-admission-review'].includes(action)) data.programs = new FormData(form).getAll('programs');
     if (action === 'public-admission-review') return reviewPublicAdmission(data);
-    if (action === 'class-admit' && canEdit()) return withLatestDemoData(() => {
-      requireInput(canEdit(),'Akses penempatan siswa telah berakhir.');
-      submitClassAdmission(data,form.dataset.key);
-    });
     if (action === 'self-move' && state.role === 'student') return await submitStudentMove(data,form.dataset.key);
     if (!canUseManagement(action)) return formError('Akun ini tidak memiliki akses untuk menyimpan perubahan.',form);
     if (action === 'tutor') data.subjects = new FormData(form).getAll('subjects');
     if (action === 'session') data.additionalStudents = new FormData(form).getAll('additionalStudents');
     if (['roster','class-roster'].includes(action)) data.students = new FormData(form).getAll('students');
-    await managementForms[action]?.(data,form.dataset.key || '');
+    const submitAction = () => {
+      requireInput(canUseManagement(action),'Akun ini tidak memiliki akses untuk menyimpan perubahan.');
+      return managementForms[action]?.(data,form.dataset.key || '');
+    };
+    if (['admin-add','admin-access','assign-applicant','class-admit','place-student','class-plan','class-plan-publish',
+        'class-roster','class-settings','class-create','review','cover','session'].includes(action)) await withLatestDemoData(submitAction);
+    else await submitAction();
   } catch (error) {
     formError(error.message || 'Data belum dapat disimpan.',form);
   } finally {
@@ -915,11 +978,20 @@ const managementActions = {
   'class-form':classForm,
   'class-detail':classDetail,
   'class-roster':classRosterForm,
-  'class-plan':classPlanForm,
+  'class-plan':key => classPlanForm(key),
   'class-settings':classSettings,
+  'class-plan-edit':() => {
+    const form = dialog.querySelector('[data-form="class-plan-publish"]');
+    if (form) {
+      const {reviewed,...draft} = Object.fromEntries(new FormData(form));
+      classPlanForm(form.dataset.key,draft);
+    }
+  },
   'class-demo':classDemoDialog,
   'student-form':key => studentForm(pick('students',key)),
   'student-detail':key => studentDetail(pick('students',key)),
+  'place-student':placeStudentForm,
+  'assign-applicant':assignApplicantForm,
   'applicant-form':applicantForm,
   'applicant-detail':key => applicantDetail(pick('applicants',key)),
   'activate-form':key => activateForm(pick('applicants',key)),

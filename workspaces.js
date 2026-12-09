@@ -9,8 +9,10 @@ function operationalDashboard() {
   const active = sessions.filter(item => roomOpen(item));
   const flagged = sessions.filter(item => attendanceNeedsReview(item));
   const applicants = db.applicants.filter(item => ['Menunggu','Ditinjau'].includes(item.status)).sort(byNewest);
-  const scheduledClasses = new Set(db.sessions.filter(item => item.classId && sessionTimes(item).end > Date.now()).map(item => item.classId));
-  const classesToPlan = (db.classes ?? []).filter(item => item.students.length && !scheduledClasses.has(item.id));
+  const scheduledClasses = upcomingClassSessions();
+  const classesToPlan = (db.classes ?? []).filter(item => needsClassSchedule(item,scheduledClasses));
+  const unplaced = pendingProgramsByStudent().size;
+  const assigned = state.role === 'admin' ? applicants.filter(item => item.assignedAdmin === currentActor()).length : 0;
   const unpaid = db.invoices.filter(item => moneyPaid(item) < item.total && item.due < today);
   const paymentPeriod = unpaid.map(item => item.period).sort().at(-1) ?? today.slice(0,7);
   const periodUnpaid = unpaid.filter(item => item.period === paymentPeriod).length;
@@ -19,7 +21,9 @@ function operationalDashboard() {
   const queue = [
     ['user-round-plus','Pendaftaran menunggu',applicants.length,'admissions/pending','Tinjau calon siswa',applicants.length ?
       openButton('Tinjau','applicant-detail',applicants[0].id) : ''],
-    ['calendar-clock','Kelas perlu jadwal',classesToPlan.length,'classes','Atur dua pertemuan mingguan',classesToPlan.length ?
+    ['clipboard-check','Pendaftaran ditugaskan ke saya',assigned,'admissions/assigned','Lanjutkan tugas pendaftaran Anda',''],
+    ['users-round','Siswa perlu penempatan',unplaced,'students/unplaced','Pilih kelas untuk siswa aktif',''],
+    ['calendar-clock','Kelas perlu jadwal',classesToPlan.length,'classes/needs-schedule','Atur dua pertemuan mingguan',classesToPlan.length ?
       openButton('Jadwalkan','class-plan',classesToPlan[0].id) : ''],
     ['scan-line','Absensi perlu dicek',flagged.length,'attendance/hari-ini/review','Periksa kelas setelah QR ditutup',flagged.length ?
       openButton('Periksa','session-attendance',flagged[0].id) : ''],
@@ -57,7 +61,7 @@ function operationalDashboard() {
       <div class="panel-body actions start">
         ${button('Pindah sesi siswa','repeat-2','move-student-form','soft')}
         ${button('Tunjuk pengajar pengganti','graduation-cap','cover-select','soft')}
-        ${workspaceLink('Lihat extra jam','schedule/extras','timer')}
+        ${workspaceLink('Beban pengajar','schedule/beban','calendar-days')+workspaceLink('Lihat extra jam','schedule/extras','timer')}
         ${workspaceLink('Laporan orang tua','parent-reports','file-text')}
       </div>
     </section>`;

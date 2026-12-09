@@ -82,26 +82,62 @@ function studentDashboard() {
     </div></div>`;
 
 }
+function pendingProgramsByStudent() {
+  const placed = new Map();
+  for (const group of db.classes ?? []) {
+    for (const student of group.students) {
+      if (!placed.has(student)) placed.set(student,new Set());
+      placed.get(student).add(group.subject);
+    }
+  }
+  for (const session of db.sessions) {
+    if (session.classId || sessionTimes(session).end < Date.now()) continue;
+    for (const student of activeRoster(session)) {
+      if (!placed.has(student)) placed.set(student,new Set());
+      placed.get(student).add(session.subject);
+    }
+  }
+  return new Map(activeStudents().map(student => [student.id,programsFor(student).filter(program => !placed.get(student.id)?.has(program))])
+    .filter(([,programs]) => programs.length));
+}
 function students() {
   const group = classById(state.studentClass);
+  const pending = pendingProgramsByStudent();
   const items = db.students.filter(item => queryMatches(item.id,item.name,item.school,programsLabel(item),item.parent) &&
-    (!state.filter || item.status === state.filter) && (!state.studentLevel || studentFitsLevel(item,state.studentLevel)) &&
+    (!state.filter || item.status === state.filter) && (state.studentScope !== 'active' || item.status === 'Aktif') &&
+    (state.studentScope !== 'unplaced' || pending.has(item.id)) && (!state.studentLevel || studentFitsLevel(item,state.studentLevel)) &&
     (!state.studentProgram || programsFor(item).includes(state.studentProgram)) && (!group || group.students.includes(item.id)));
-  return pageTitle('Data Siswa','Kelola profil siswa, wali, dan program belajar.',button('Tambah siswa','user-round-plus','student-form','primary')) + `<section class="panel animate" style="--order:1">
+  return pageTitle('Data siswa','Kelola profil siswa, wali, program belajar dan penempatan kelas.',button('Tambah siswa','user-round-plus','student-form','primary')) +
+    `<section class="panel animate" style="--order:1">
+    <nav class="team-nav" aria-label="Daftar siswa">
+      <a href="#students"${!state.studentScope ? ' aria-current="page"' : ''}>Semua siswa</a>
+      <a href="#students/active"${state.studentScope === 'active' ? ' aria-current="page"' : ''}>Siswa aktif</a>
+      <a href="#students/unplaced"${state.studentScope === 'unplaced' ? ' aria-current="page"' : ''}>Perlu penempatan <span class="nav-count">${pending.size}</span></a>
+    </nav>
     ${toolbar(searchBox('Cari nama atau nomor siswa…'),
       dropdown('filter','Status siswa',[['','Semua status'],'Aktif','Nonaktif'],state.filter)+
       dropdown('studentLevel','Jenjang siswa',[['','Semua jenjang'],...sessionLevels],state.studentLevel)+
       dropdown('studentProgram','Program siswa',[['','Semua program'],...subjects],state.studentProgram)+
       dropdown('studentClass','Kelas siswa',[['','Semua kelas'],...(db.classes ?? []).map(item => [item.id,item.name])],state.studentClass))}
-    ${dataRows(items,['Nama siswa','Jenjang','Program','Orang tua / wali','Status','Aksi'],(item,i) => [personCell(item.name,item.school,i),clean(item.grade),clean(programsLabel(item)),clean(item.parent),chip(item.status),openButton('Detail','student-detail',item.id)+openButton('Edit','student-form',item.id)])}
+    ${dataRows(items,['Nama siswa','Jenjang','Program','Penempatan','Status','Aksi'],(item,i) => [personCell(item.name,item.school,i),clean(item.grade),clean(programsLabel(item)),item.status !== 'Aktif' ? '—' : pending.has(item.id) ? clean(pending.get(item.id).join(', '))+' belum ada kelas' : chip('Sudah ditempatkan','green'),
+      chip(item.status),openButton('Detail','student-detail',item.id)+(pending.has(item.id) ? openButton('Tempatkan','place-student',item.id) : '')])}
   </section>`;
 }
+const isOpenApplicant = item => ['Menunggu','Ditinjau'].includes(item.status);
 function admissions() {
   const items = db.applicants.filter(item => queryMatches(item.name,programsLabel(item),item.parent) &&
+    (!state.admissionAssignee || isOpenApplicant(item) && (state.admissionAssignee === 'unassigned' ? !item.assignedAdmin : item.assignedAdmin === state.admissionAssignee)) &&
     (!state.filter || item.status === state.filter || state.filter === 'pending' && ['Menunggu','Ditinjau'].includes(item.status)));
   return pageTitle('Pendaftaran Siswa','Tinjau calon siswa, tetapkan sesi, dan aktifkan pendaftaran.',button('Pendaftaran baru','plus','applicant-form','primary')) + `<section class="panel animate" style="--order:1">
+    <nav class="team-nav" aria-label="Antrean pendaftaran">
+      <a href="#admissions"${!state.admissionAssignee && !state.filter ? ' aria-current="page"' : ''}>Semua pendaftaran</a>
+      <a href="#admissions/pending"${state.filter === 'pending' ? ' aria-current="page"' : ''}>Perlu diproses</a>
+      <a href="#admissions/assigned/unassigned"${state.admissionAssignee === 'unassigned' ? ' aria-current="page"' : ''}>Belum ditugaskan</a>
+      ${state.role === 'admin' ? `<a href="#admissions/assigned"${state.admissionAssignee === currentActor() ? ' aria-current="page"' : ''}>Tugas saya</a>` : ''}
+    </nav>
     ${toolbar(searchBox('Cari calon siswa…'),dropdown('filter','Status pendaftaran',[['','Semua status'],['pending','Menunggu tindak lanjut'],'Menunggu','Ditinjau','Disetujui','Ditolak'],state.filter))}
-    ${dataRows(items,['Calon siswa','Program','Tanggal daftar','Status','Aksi'],(item,i) => [personCell(item.name,item.grade,i),clean(programsLabel(item)),formatDate(item.date),chip(item.status),openButton('Tinjau','applicant-detail',item.id)])}
+    ${dataRows(items,['Calon siswa','Program','Tanggal daftar','Admin','Status','Aksi'],(item,i) => [personCell(item.name,item.grade,i),clean(programsLabel(item)),
+      formatDate(item.date),clean(pick('admins',item.assignedAdmin)?.name ?? 'Belum ditugaskan'),chip(item.status),openButton('Tinjau','applicant-detail',item.id)])}
   </section>`;
 }
 function tutors() {
@@ -123,10 +159,12 @@ function tutors() {
 function schedule() {
   const teammate = state.teamTutor;
   const tabs = [['','Mingguan'],['daily','Harian']];
-  if (canEdit()) tabs.push(['changes','Reschedule'],['covers','Pengajar pengganti'],['extras','Extra jam']);
+  if (canEdit()) tabs.push(['workload','Beban mingguan'],['changes','Reschedule'],['covers','Pengajar pengganti'],['extras','Extra jam']);
   const histories = teammate ? '' : pills(tabs,state.tab);
   let rows;
-  if (state.tab === 'changes') {
+  if (state.tab === 'workload' && canEdit()) {
+    rows = weeklyWorkload();
+  } else if (state.tab === 'changes') {
     const histories = [
       ...db.moves.map(item => ({...item,label:showName('students',item.student),extra:item.minutes+' menit',staff:item.approvedBy})),
       ...db.changes.map(item => ({...item,label:db.sessions.find(s => s.id === item.session)?.title ?? 'Sesi kelas',extra:'—',staff:item.admin})),
@@ -141,7 +179,7 @@ function schedule() {
     rows = state.tab === 'daily' && !teammate ? agendaPanel() : weeklyAgenda();
   }
   const create = state.tab === 'extras' ? button('Catat extra jam','plus','extra-select','primary') : state.tab === 'covers' ? button('Tunjuk pengganti','plus','cover-select','primary') : state.tab === 'changes' ? button('Ubah jadwal pertemuan','calendar-clock','move-select')+button('Pindah sesi siswa','repeat-2','move-student-form','primary') : button('Tambah sesi lepas','plus','session-form')+'<a class="button primary" href="#classes">'+icon('panels-top-left')+' Kelola kelas</a>';
-  const heading = canEdit() && !teammate ? pageTitle('Jadwal Kelas','Lihat pola mingguan, sesi harian, dan perubahan pertemuan.',create) :
+  const heading = canEdit() && !teammate ? pageTitle('Jadwal kelas','Lihat agenda, pembagian pengajar dan ruang, serta perubahan jadwal.',create) :
     teammate ? pageTitle('Jadwal Tim',clean(showName('tutors',teammate)),workspaceLink('Kembali ke tim','class-team/pengajar','arrow-left')) :
     pageTitle(state.role === 'tutor' ? 'Jadwal Mengajar' : 'Jadwal Saya',state.role === 'tutor' ? 'Kalender pertemuan yang ditugaskan ke akunmu.' : 'Kalender kelas yang kamu ikuti.');
   return heading+`<section class="panel animate" style="--order:1">${histories}${state.tab === 'extras' ? toolbar('',periodControl(db.extras)) : ''}${rows}</section>`;
@@ -305,15 +343,30 @@ function reports() {
     ${table(report.headers,report.rows.map(row => row.map(clean)))}</section>`;
 }
 function settingsPage() {
+  const accountView = state.adminActivity && state.adminActivity !== 'all' ? pick('admins',state.adminActivity) : null;
+  const nav = `<nav class="team-nav" aria-label="Pengelolaan Admin">
+    <a href="#settings"${!state.adminActivity ? ' aria-current="page"' : ''}>Akun Admin</a>
+    <a href="#settings/activity"${state.adminActivity ? ' aria-current="page"' : ''}>Aktivitas Admin</a>
+  </nav>`;
+  if (state.adminActivity) {
+    const records = db.activity.filter(item => !item.ownerOnly && (item.role === 'admin' || !item.role && db.admins.some(account => account.name === item.actor)) &&
+      (!accountView || (item.actorId ? item.actorId === accountView.id : item.actor === accountView.name)) && queryMatches(item.text,item.actor));
+    return pageTitle('Aktivitas Admin',accountView?.name ?? 'Riwayat pekerjaan akun Admin.')+
+      `<section class="panel animate">${nav}${toolbar(searchBox('Cari aktivitas atau nama Admin…'),
+        accountView ? linkButton('Semua Admin','settings/activity') : '')}
+      ${dataRows(records,['Tanggal','Admin','Aktivitas'],item => [formatDate(item.date),clean(item.actor),clean(item.text)])}</section>`;
+  }
   const accounts = db.admins.slice().sort((a,b) => Number(b.status === 'Aktif')-Number(a.status === 'Aktif') ||
     a.name.localeCompare(b.name,'id'));
   return pageTitle('Akses Admin','Atur siapa yang bisa mengelola operasional Himawari.',
     button('Tambah admin','user-round-plus','admin-form','primary'))+
     `<section class="panel animate" style="--order:1">
-      ${panelHead('Akun Admin','Admin mengelola jadwal, siswa, absensi, dan tagihan. Pengaturan akses dan penggajian dikelola Owner.')}
+      ${nav}${panelHead('Akun Admin','Admin mengelola jadwal, siswa, absensi, dan tagihan. Pengaturan akses dan penggajian dikelola Owner.')}
       ${toolbar(searchBox('Cari nama atau email admin…'))}
-      ${dataRows(accounts.filter(item => queryMatches(item.name,item.email)),['Admin','Ditambahkan','Status','Aksi'],(item,i) => [
-        personCell(item.name,item.email,i),formatDate(item.created),chip(item.status),
+      ${dataRows(accounts.filter(item => queryMatches(item.name,item.email)),['Admin','Ditambahkan','Tugas terbuka','Status','Aksi'],(item,i) => [
+        personCell(item.name,item.email,i),formatDate(item.created),
+        linkButton(String(db.applicants.filter(record => record.assignedAdmin === item.id && isOpenApplicant(record)).length)+' pendaftaran','admissions/assigned/'+encodeURIComponent(item.id)),
+        chip(item.status),linkButton('Aktivitas','settings/activity/'+encodeURIComponent(item.id))+' '+
         openButton(item.status === 'Aktif' ? 'Cabut akses' : 'Aktifkan lagi','admin-access-form',item.id),
       ])}
     </section>`;

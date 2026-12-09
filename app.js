@@ -159,12 +159,12 @@ function withLatestDemoData(operation) {
   return navigator.locks ? navigator.locks.request('himawari-data-write',execute) : execute();
 }
 function activity(text, symbol, ownerOnly = false) {
-  db.activity.unshift({text,icon:symbol,date:localToday(),actor:actorName(),ownerOnly});
+  db.activity.unshift({text,icon:symbol,date:localToday(),actor:actorName(),actorId:currentActor(),role:state.role,ownerOnly});
   state.unread = true;
 }
 function notify(session, text) {
   const students = sessionRoster(session);
-  for (const student of students.length ? students : ['']) db.notifications.unshift({text,date:DEMO_DAY,tutor:session.tutor,student});
+  for (const student of students.length ? students : ['']) db.notifications.unshift({text,date:localToday(),tutor:session.tutor,student});
 }
 function auditAndRender(message, symbol, ownerOnly = false) {
   if (message) activity(message,symbol,ownerOnly);
@@ -209,14 +209,16 @@ function toast(message, error = false) {
   const el = document.createElement('div');
   el.className = 'toast' + (error ? ' error' : '');
   el.innerHTML = icon(error ? 'circle-alert' : 'circle-check') + `<span>${clean(message)}</span>`;
-  byId('toasts').append(el);
+  const region = byId('toasts');
+  if (region.childElementCount >= 2) region.firstElementChild.remove();
+  region.append(el);
   icons();
   setTimeout(() => el.remove(), 3800);
 }
 function viewFromHash() {
   if (state.role === 'admin' && !currentAdmin()) setDemoRole('guest');
   const hash = location.hash.slice(1);
-  const [route,parameter,subview] = hash.split('/');
+  const [route,parameter,subview,detail] = hash.split('/');
   if (['demo','demo-qr','masuk'].includes(route) || state.role === 'guest' && route !== 'access' &&
       !['','beranda','program','cara-daftar','daftar'].includes(route)) {
     if (!['demo','masuk'].includes(route)) history.replaceState(null,'','#demo');
@@ -245,19 +247,35 @@ function viewFromHash() {
   const periodLink = permitted && ['attendance','billing','payroll','reports','parent-reports','teaching'].includes(page) && validMonth(parameter);
   const agendaLink = ['attendance','schedule'].includes(page) && validDate(parameter);
   const tabLink = permitted && canEdit() && page === 'schedule' && ['changes','covers','extras'].includes(parameter) ? parameter :
-    permitted && page === 'schedule' && parameter === 'hari-ini' ? 'daily' :
+    permitted && page === 'schedule' && (parameter === 'hari-ini' || agendaLink && subview === 'room' && canEdit()) ? 'daily' :
+    permitted && canEdit() && page === 'schedule' && parameter === 'beban' ? 'workload' :
     permitted && page === 'workflows' && ['daily','monthly'].includes(parameter) ? parameter :
     permitted && page === 'class-team' && parameter === 'pengajar' ? 'team' : '';
   const teamTutor = permitted && page === 'schedule' && (canEdit() || state.role === 'tutor') && parameter === 'tim' &&
     db.tutors.some(tutor => tutor.id === subview && tutor.status === 'Aktif') ? subview : '';
+  const operationalLink = permitted && (
+    page === 'students' && ['active','unplaced'].includes(parameter) ||
+    page === 'classes' && parameter === 'needs-schedule' ||
+    page === 'admissions' && parameter === 'assigned' ||
+    page === 'settings' && parameter === 'activity' ||
+    page === 'schedule' && parameter === 'beban');
   const filterLink = permitted && page === 'billing' && ['unsettled','overdue-asof'].includes(subview) ? subview :
     permitted && page === 'admissions' && parameter === 'pending' ? 'pending' : '';
   if (page !== state.page || teamTutor !== state.teamTutor || parameter === 'hari-ini' || periodLink || agendaLink || tabLink || filterLink ||
     (['schedule','billing','admissions','workflows','class-team'].includes(page) && !parameter && (state.tab || state.filter)) ||
-    (page === 'attendance' && !parameter)) {
+    (page === 'attendance' && !parameter) || operationalLink ||
+    (!parameter && (state.studentScope || state.classScope || state.admissionAssignee || state.adminActivity || state.scheduleWorkload))) {
     const attendanceTab = page === 'attendance' && periodLink ? (subview === 'tutor' && canEdit() ? 'tutor' : 'student') : '';
-    const date = agendaLink ? parameter : ['attendance','schedule'].includes(page) ? localToday() : DEMO_DAY;
-    Object.assign(state,{page,q:'',pageIndex:0,filter:filterLink,teamTutor,attendanceFocus:page === 'attendance' && ['review','active'].includes(subview) && canEdit() ? subview : '',
+    const date = teamTutor && validDate(detail) ? detail : agendaLink ? parameter : ['attendance','schedule'].includes(page) ? localToday() : DEMO_DAY;
+    const linkedRoom = agendaLink && subview === 'room' && canEdit() ? db.sessions.find(item => encodeURIComponent(roomKey(item.room)) === detail) : null;
+    Object.assign(state,{page,q:'',pageIndex:0,filter:filterLink,teamTutor,
+      studentScope:page === 'students' && operationalLink ? parameter : '',
+      classScope:page === 'classes' && operationalLink ? parameter : '',
+      admissionAssignee:page === 'admissions' && parameter === 'assigned' ? (subview || currentActor()) : '',
+      scheduleWorkload:page === 'schedule' && parameter === 'beban',
+      adminActivity:page === 'settings' && parameter === 'activity' ? (subview || 'all') : '',
+      agendaTutor:'',agendaLevel:'',agendaRoom:linkedRoom ? roomKey(linkedRoom.room) : '',agendaShift:'',agendaGroup:linkedRoom ? 'room' : '',
+      studentProgram:'',studentLevel:'',studentClass:'',attendanceFocus:page === 'attendance' && ['review','active'].includes(subview) && canEdit() ? subview : '',
       tab:tabLink || attendanceTab,date,dateOnly:false,
       period:periodLink ? parameter : ['attendance','parent-reports','teaching'].includes(page) ? localToday().slice(0,7) : (page === 'dashboard' && isOwner() ? state.analyticsPeriod : DEMO_MONTH)});
   }
@@ -296,7 +314,7 @@ function contextNavigation() {
   const [pages,label] = group;
   const allowed = pages.filter(page => roles[state.role].pages.includes(page));
   if (allowed.length < 2) return '';
-  const labels = {classes:'Daftar kelas',schedule:'Kalender','class-team':'Tim pengajar',settings:'Akses Admin',backup:'Cadangan data',tutors:'Staf & tarif',billing:'Tagihan & pembayaran',students:'Siswa aktif'};
+  const labels = {classes:'Daftar kelas',schedule:'Kalender','class-team':'Tim pengajar',settings:'Akses Admin',backup:'Cadangan data',tutors:'Staf & tarif',billing:'Tagihan & pembayaran',students:'Data siswa'};
   return `<nav class="context-nav" aria-label="${label}">${allowed.map(page =>
     `<a href="#${page}"${page === state.page ? ' aria-current="page"' : ''}>${labels[page] ?? pageCatalog[page].label}</a>`).join('')}</nav>`;
 }

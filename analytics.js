@@ -62,13 +62,12 @@ function ownerDashboard() {
   const balanceDelta = previous.balance ? compareLabel(Math.round(100*(month.balance-previous.balance)/previous.balance),'%',true) : '';
   const range = dropdown('period','Periode analitik',available.map(period => [period,monthLabel(period)]),state.period);
   const actions = `<label class="analytics-period">${icon('calendar-days')}${range}</label><a class="button primary" href="#reports/${state.period}">${icon('file-text')} Laporan bulanan</a>`;
-  return pageTitle('Ringkasan','Pantau kinerja bimbel dan bandingkan hasil antarbulan.',actions)+`
-    <section class="hero owner-hero animate" style="--order:1"><div class="hero-content">
-      <div class="hero-date">${icon('crown')} Ruang kerja Owner</div>
-      <h2>Kinerja Bimbel Himawari</h2><p>${monthLabel(state.period)} · Keuangan, akademik, dan operasional</p></div>
-      <div class="hero-visual" aria-hidden="true"><img class="hero-art" src="./assets/hero.jpg" alt=""></div>
-    </section>
-    <div class="analytics-overview animate" style="--order:2"><h2>Ringkasan Periode</h2><span>Dibanding ${compare}</span></div>
+  return pageTitle('Ringkasan Owner','Pantau siswa, jadwal kelas, dan pekerjaan Admin.')+`
+    ${ownerOperationsOverview()}
+    <div class="analytics-overview owner-month-heading animate" style="--order:2">
+      <div><h2>Ringkasan Bulanan</h2><span>${monthLabel(state.period)} · Dibanding ${compare}</span></div>
+      <div class="actions">${actions}</div>
+    </div>
     <div class="metrics owner-metrics">
       ${metric('Siswa aktif akhir bulan',month.students.length,'users-round','',compareLabel(month.students.length-previous.students.length,''),2)}
       ${metric('Kehadiran siswa',month.studentAttendance.length ? month.presenceRate+'%' : '—','clipboard-check','t-green',
@@ -80,11 +79,32 @@ function ownerDashboard() {
     <div class="dashboard-grid owner-grid">${financeAnalytics(periods,month)}${attendanceAnalytics(month)}</div>
     <div class="dashboard-grid owner-grid">${studentAnalytics(month)}${operationsAnalytics(month)}</div>`;
 }
+function ownerOperationsOverview() {
+  const upcoming = upcomingClassSessions();
+  const classes = (db.classes ?? []).filter(group => needsClassSchedule(group,upcoming));
+  const today = localToday();
+  const start = weekStart(today);
+  const end = addDays(start,6);
+  const week = db.sessions.filter(item => item.date >= start && item.date <= end);
+  const links = [
+    ['students/active','users-round',activeStudents().length,'Siswa aktif','Buka daftar siswa dan filter per kelas'],
+    ['students/unplaced','user-round-plus',pendingProgramsByStudent().size,'Siswa perlu penempatan','Temukan program yang masih tanpa kelas'],
+    ['classes/needs-schedule','calendar-clock',classes.length,'Kelas perlu jadwal','Buka antrean pengaturan jadwal'],
+    ['schedule/beban','calendar-days',week.length,'Pertemuan minggu ini','Lihat beban pengajar dan ruang'],
+    ['settings','shield-check',db.admins.filter(account => account.status === 'Aktif').length,'Admin aktif','Atur akses dan lihat pekerjaan Admin'],
+  ];
+  return `<section class="owner-operations animate" aria-labelledby="owner-operations-heading">
+    <div class="analytics-overview"><h2 id="owner-operations-heading">Operasional saat ini</h2><span>${fullDay(today)}</span></div>
+    <div class="owner-operation-grid">${links.map(([route,symbol,count,label,description]) => `<a href="#${route}" class="owner-operation-card">
+      <div class="owner-operation-top">${tile(symbol)}${icon('arrow-up-right')}</div>
+      <strong>${count}</strong><span>${label}</span><small>${description}</small>
+    </a>`).join('')}</div>
+  </section>`;
+}
 function ownerDecisions(month) {
   const links = [
     ['payroll/'+month.period,'banknote','Penggajian',db.payroll[month.period] ? 'Rekap sudah final' : 'Tinjau rekap fee'],
     ['billing/'+month.period+'/overdue-asof','wallet','Tagihan lewat jatuh tempo',month.overdue.length+' tagihan'],
-    ['settings','shield-check','Akses Admin',db.admins.filter(account => account.status === 'Aktif').length+' akun aktif'],
   ];
   return `<nav class="operational-shortcuts animate" aria-label="Akses keputusan owner">${links.map(([href,symbol,title,caption]) =>
     `<a href="#${href}">${tile(symbol)}<span><strong>${title}</strong><small>${caption}</small></span>${icon('chevron-right')}</a>`).join('')}</nav>`;

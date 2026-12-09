@@ -784,3 +784,32 @@ select:disabled{cursor:not-allowed;opacity:.6}
 @media(max-width:1100px){.demo-entry-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:850px){.self-attendance{grid-template-columns:minmax(0,1fr)}.self-attendance .attendance-history{grid-column:1;grid-row:2}}
 @media(max-width:540px){.demo-entry-grid{grid-template-columns:1fr}.demo-entry-card{padding:17px}.demo-entry-card .button{width:100%}.context-nav a{padding:9px 10px}}
+
+.owner-operations{margin:20px 0 26px}
+.owner-operations .analytics-overview{margin-bottom:10px}
+.owner-operation-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+.owner-operation-card{display:grid;grid-template-rows:auto auto auto 1fr;align-items:start;gap:5px;min-width:0;padding:14px 12px;border:1px solid var(--line);border-radius:12px;background:#fff;color:#173561;text-decoration:none;transition:background .2s,border-color .2s}
+.owner-operation-card:hover,.owner-operation-card:focus-visible{background:#f7faff;border-color:#9db9f5}
+.owner-operation-top{display:flex;align-items:center;justify-content:space-between;color:#3565c1}
+.owner-operation-top>svg{width:16px;height:16px}
+.owner-operation-card>strong{font-size:24px;line-height:1.1;letter-spacing:-.045em}
+.owner-operation-card>span{font-size:12px;font-weight:800;line-height:1.35}
+.owner-operation-card>small{font-size:10px;color:var(--muted);line-height:1.45}
+.nav-count{display:inline-block;margin-inline-start:4px;padding:0 5px;border-radius:6px;background:#e2edff;color:#244c98}
+.workload-grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:12px;padding:12px}
+.workload-grid .panel{min-width:0}
+@media(max-width:1100px){.owner-operation-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:760px){.workload-grid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:500px){.owner-operation-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.owner-operation-card{padding:11px}}
+.owner-month-heading{gap:10px;flex-wrap:wrap}
+.owner-month-heading>div:first-child{display:grid;gap:3px}
+.owner-month-heading .actions{justify-content:flex-start}
+@media(max-width:540px){
+  .agenda-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .agenda-filters label{display:grid;gap:4px;min-width:0}
+  .agenda-filters .select-button{width:100%;min-width:0}
+  .workload-grid{padding:8px}
+}
+.workload-grid .table-scroll table{min-width:0}
+.workload-grid th,.workload-grid td{padding-inline:9px}
+.workload-grid .link-button{white-space:normal}

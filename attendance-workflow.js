@@ -495,7 +495,7 @@ function studentMoveIssue(origin,target,student) {
   const checkTarget = {...target,end:extendedEnd(target,minutes)};
   if (db.sessions.some(other => ![origin.id,target.id].includes(other.id) && other.date === target.date &&
     timesOverlap(withExtensions(other),checkTarget) &&
-    (activeRoster(other).includes(student) || minutes > 0 && (other.tutor === target.tutor || other.room.toLowerCase() === target.room.toLowerCase())))) {
+    (activeRoster(other).includes(student) || minutes > 0 && (other.tutor === target.tutor || roomKey(other.room) === roomKey(target.room))))) {
     return 'Sesi pengganti atau extra jam bentrok dengan jadwal siswa, tutor, atau ruang.';
   }
   return '';
