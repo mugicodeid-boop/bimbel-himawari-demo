@@ -1,7 +1,27 @@
 const CLASS_PREVIEW_WEEKS = 8;
 const classById = key => (db.classes ?? []).find(group => group.id === key);
 const classCapacity = level => level === 'UTBK' ? 6 : 12;
-const classMatches = (person,group) => person?.status === 'Aktif' && programsFor(person).includes(group.subject) && studentFitsLevel(person,group.level);
+const schoolGrades = {SD:['1','2','3','4','5','6'],SMP:['7','8','9'],'SMA/SMK':['10','11','12'],UTBK:['12','Lulusan']};
+const gradeOptions = (level,any) => [['',any ? 'Semua tingkatan kelas' : 'Pilih tingkatan kelas'],
+  ...(schoolGrades[level] ?? []).map(grade => [grade,grade === 'Lulusan' ? grade : 'Kelas '+grade])];
+const schoolFields = (level,grade,any = false) => selectField('level','Tingkatan sekolah',[['','Pilih tingkatan sekolah'],...sessionLevels],level)+
+  selectField('schoolGrade',any ? 'Tingkatan kelas' : 'Tingkatan kelas di sekolah',gradeOptions(level,any),grade,any);
+function bindGradeOptions(form,any = false) {
+  const {level,schoolGrade} = form.elements;
+  const change = () => { schoolGrade.innerHTML = optionList(gradeOptions(level.value,any),schoolGrade.value); };
+  level.addEventListener('change',change);
+  return change;
+}
+const activeClassMembers = group => group.students.filter(key => pick('students',key)?.status === 'Aktif');
+const classSeatsAvailable = group => Math.max(0,group.capacity-activeClassMembers(group).length);
+function studentFitsSubjectLevel(person,subject,level,schoolGrade) {
+  const details = person?.subjectDetails?.[subject];
+  const sameLevel = details ? details.level === level || level === 'UTBK' && details.level === 'SMA/SMK' : studentFitsLevel(person,level);
+  const grade = details?.schoolGrade ?? person?.grade?.match(/^\s*(\d{1,2})\b/)?.[1];
+  return sameLevel && (!schoolGrade || schoolGrade === grade);
+}
+const classMatches = (person,group) => person?.status === 'Aktif' && programsFor(person).includes(group.subject) &&
+  studentFitsSubjectLevel(person,group.subject,group.level,group.schoolGrade);
 const classSessions = group => db.sessions.filter(session => session.classId === group.id).sort(bySchedule);
 const isEditableClassSession = session => !sessionLocked(session) && roomNow(session) < (roomGate(session)?.opened ?? sessionTimes(session).start);
 const classSlotDays = [[0,'Senin'],[1,'Selasa'],[2,'Rabu'],[3,'Kamis'],[4,'Jumat'],[5,'Sabtu'],[6,'Minggu']];
@@ -35,7 +55,7 @@ function classLanding() {
       ${groups.length ? dataRows(matching,['Kelas','Program dan jenjang','Anggota','Pengajar','Jadwal berikutnya','Aksi'],group => {
         const next = upcoming.get(group.id);
         return [`<strong>${clean(group.name)}</strong>`,clean(group.subject)+' · '+clean(group.level),
-          chip(group.students.length+'/'+group.capacity+' siswa',group.students.length === group.capacity ? 'amber' : 'blue'),
+          chip(activeClassMembers(group).length+'/'+group.capacity+' siswa',classSeatsAvailable(group) ? 'blue' : 'amber'),
           clean(classTutorNames(group)),group.weekly?.issue ? chip('Pola perlu dicek','amber') :
             next ? clean(datedSession(next))+' WIB' : 'Belum dijadwalkan',
           openButton(needsClassSchedule(group,upcoming) ? 'Atur jadwal' : 'Kelola kelas',needsClassSchedule(group,upcoming) ? 'class-plan' : 'class-detail',group.id)];
@@ -54,16 +74,18 @@ function classSummaryCards(groups,upcoming) {
 function classForm() {
   formDialog('Buat Kelas','Simpan kelas sekali, lalu pilih peserta dan jadwalnya.','class-create',
     selectField('subject','Program',subjects)+
-    selectField('level','Jenjang',[['','Pilih jenjang'],...sessionLevels])+
+    schoolFields('','',true)+
     textField('name','Nama kelas (opsional)','',{optional:true,attrs:'maxlength="65" placeholder="Otomatis dari program dan jenjang"'})+
     selectField('tutor','Pengajar',[['','Pilih pengajar'],...tutorOptions(subjects[0],true)])+
     numberField('capacity','Kapasitas',12,1,40),{label:'Simpan dan pilih siswa',
     footer:'<p>Kelas reguler biasanya 10–12 siswa. UTBK biasanya 3–6 siswa.</p>'});
   const form = dialog.querySelector('form');
   const {subject,level,tutor,capacity} = form.elements;
+  const updateGrades = bindGradeOptions(form,true);
   subject.addEventListener('change',() => {
     if (subject.value === 'Persiapan UTBK') {
       level.value = 'UTBK';
+      updateGrades();
       capacity.value = classCapacity('UTBK');
     }
     tutor.innerHTML = optionList([['','Pilih pengajar'],...tutorOptions(subject.value,true)],tutor.value);
@@ -76,7 +98,8 @@ function submitClass(data) {
   requireInput((data.subject === 'Persiapan UTBK') === (data.level === 'UTBK'),'Pilih Persiapan UTBK untuk kelas jenjang UTBK.');
   requireInput(Number.isInteger(capacity) && capacity >= 1 && capacity <= 40,'Kapasitas kelas harus 1–40 siswa.');
   requireInput(tutorOptions(data.subject,true).some(([key]) => key === data.tutor),'Pilih pengajar aktif yang mengampu program ini.');
-  const group = {id:id(),name:data.name || data.subject+' '+data.level,subject:data.subject,level:data.level,tutor:data.tutor,capacity,students:[]};
+  requireInput(!data.schoolGrade || schoolGrades[data.level].includes(data.schoolGrade),'Pilih tingkatan kelas yang sesuai.');
+  const group = {id:id(),schoolGrade:data.schoolGrade || '',name:data.name || data.subject+' '+data.level,subject:data.subject,level:data.level,tutor:data.tutor,capacity,students:[]};
   requireInput(!(db.classes ?? []).some(item => item.name.toLowerCase() === group.name.toLowerCase()),
     'Nama kelas sudah digunakan. Tambahkan nama kelompok, misalnya Matematika SMP B.');
   (db.classes ??= []).unshift(group);
@@ -88,29 +111,47 @@ function submitClass(data) {
 function classDetail(key) {
   const group = classById(key);
   if (!group) return;
-  const sessions = classSessions(group);
-  const upcoming = sessions.filter(session => sessionTimes(session).end > Date.now());
   showDialog(clean(group.name),clean(group.subject)+' · '+clean(group.level),
-    definition([['Pengajar',showName('tutors',group.tutor)],['Anggota tetap',group.students.length+' dari '+group.capacity+' siswa'],
-      ['Pertemuan mendatang',upcoming.length],['Jadwal hingga',sessions.length ? formatDate(sessions.at(-1).date) : 'Belum dijadwalkan']])+
+    definition([['Tingkatan sekolah',group.level],['Tingkatan kelas',group.schoolGrade ? 'Kelas '+group.schoolGrade : 'Semua kelas'],
+      ['Pengajar',showName('tutors',group.tutor)],['Anggota aktif',activeClassMembers(group).length+' dari '+group.capacity+' siswa']])+
     `<div class="actions start">${button('Kelola siswa','users-round','class-roster','soft',`data-key="${clean(key)}"`)}
       ${button(group.pattern ? 'Ubah pola pasca-try out' : 'Atur pola mingguan','calendar-days','class-plan','primary',`data-key="${clean(key)}"`)}
-      ${button('Pengaturan kelas','settings-2','class-settings','small',`data-key="${clean(key)}"`)}</div>
+      ${button('Revisi kelas','layers','class-revise','small',`data-key="${clean(key)}"`)}
+      ${button('Nama, kapasitas & QR','settings-2','class-settings','small',`data-key="${clean(key)}"`)}</div>
     ${group.pattern ? `<h3 class="dialog-subheading">Pola mingguan</h3>
       ${table(['Hari','Jam','Shift','Ruang','Pengajar'],group.pattern.map(slot => [
         classSlotDays[slot.day][1],clean(slot.start+'–'+nominalEnd(slot.start,group.subject)+' WIB'),clean(slot.shift),clean(slot.room),clean(showName('tutors',slot.tutor || group.tutor))
       ]))}
       ${group.weekly?.tryoutDate ? `<p>Try out Himawari ${formatDate(group.weekly.tryoutDate)} · Pola baru berlaku ${formatDate(group.weekly.from)}.</p>` : ''}` : ''}
     ${group.weekly?.issue ? `<div class="inline-note error">${clean(group.weekly.issue)}</div>` : ''}
-    <h3 class="dialog-subheading">Pertemuan berikutnya</h3>${upcoming.length ? table(['Hari / jam','Shift','Ruang','Aksi'],upcoming.slice(0,4).map(item => [
-      clean(datedSession(item)),clean(sessionShift(item)),clean(item.room),openButton('Detail','session-detail',item.id)
-    ])) : empty('Belum ada pertemuan','Atur pola mingguan untuk mulai.') }${dialogActions()}`);
+    ${dialogActions()}`);
+}
+function classReviseForm(key) {
+  const group = classById(key);
+  if (!group) return;
+  formDialog('Revisi kelas',clean(group.name),'class-revise',schoolFields(group.level,group.schoolGrade,true),{key,label:'Simpan perubahan'});
+  bindGradeOptions(dialog.querySelector('form'),true);
+}
+function submitClassRevision(data,key) {
+  const group = classById(key);
+  requireInput(group && sessionLevels.includes(data.level) && (!data.schoolGrade || schoolGrades[data.level].includes(data.schoolGrade)),
+    'Periksa tingkatan sekolah dan tingkatan kelas.');
+  requireInput((group.subject === 'Persiapan UTBK') === (data.level === 'UTBK'),'Pilih tingkatan sekolah yang sesuai program kelas.');
+  const updated = {...group,level:data.level,schoolGrade:data.schoolGrade || ''};
+  const incompatible = activeClassMembers(group).find(student => !classMatches(pick('students',student),updated));
+  requireInput(!incompatible,incompatible ? showName('students',incompatible)+' masih menjadi anggota dengan tingkatan berbeda. Pindahkan siswa sebelum mengubah tingkatan kelas.' : '');
+  Object.assign(group,{level:updated.level,schoolGrade:updated.schoolGrade});
+  for (const session of classSessions(group).filter(isEditableClassSession)) {
+    Object.assign(session,{level:group.level,schoolGrade:group.schoolGrade});
+  }
+  auditAndRender('Tingkatan kelas diperbarui.','calendar-days');
+  classDetail(key);
 }
 function classSettings(key) {
   const group = classById(key);
   if (!group) return;
   const qr = group.qr ?? {before:10,after:20};
-  formDialog('Pengaturan Kelas',clean(group.name),'class-settings',
+  formDialog('Nama, kapasitas & QR',clean(group.name),'class-settings',
     textField('name','Nama kelas',group.name,{attrs:'maxlength="65"'})+
     numberField('capacity','Kapasitas',group.capacity,1,40)+
     numberField('before','QR buka sebelum mulai (menit)',qr.before,0,180)+
@@ -125,7 +166,7 @@ function submitClassSettings(data,key) {
   const capacity = Number(data.capacity);
   const qr = classQrSettings(data);
   const slots = classSessions(group).filter(isEditableClassSession);
-  const minimum = Math.max(1,group.students.length,...slots.map(item => activeRoster(item).length));
+  const minimum = Math.max(1,activeClassMembers(group).length,...slots.map(item => activeRoster(item).filter(key => pick('students',key)?.status === 'Aktif').length));
   requireInput(Number.isInteger(capacity) && capacity >= minimum && capacity <= 40,'Kapasitas harus '+minimum+'–40 agar semua peserta tetap tertampung.');
   Object.assign(group,{name:data.name,capacity,qr});
   for (const slot of slots) {
@@ -138,14 +179,14 @@ function submitClassSettings(data,key) {
 function classRosterForm(key) {
   const group = classById(key);
   if (!group) return;
-  const eligible = db.students.filter(student => classMatches(student,group) || group.students.includes(student.id))
+  const eligible = db.students.filter(student => student.status === 'Aktif' && (classMatches(student,group) || group.students.includes(student.id)))
     .sort((a,b) => a.name.localeCompare(b.name,'id'));
   const choices = eligible.map(student => `<label class="roster-choice" data-roster-name="${clean((student.name+' '+student.grade).toLowerCase())}">
     <input type="checkbox" name="students" value="${clean(student.id)}" ${group.students.includes(student.id) ? 'checked' : ''}>
     <span>${clean(student.name)}</span><small>${clean(student.grade)}${student.status !== 'Aktif' ? ' · Nonaktif' : ''}</small></label>`).join('');
   formDialog('Kelola Siswa',clean(group.name),'class-roster','',{key,label:'Simpan siswa',
     before:`<label class="field">Cari siswa<input type="search" id="class-roster-search" placeholder="Nama atau kelas sekolah"></label>
-      <div class="inline-note" id="class-roster-count" aria-live="polite">${group.students.length}/${group.capacity} siswa dipilih</div>
+      <div class="inline-note" id="class-roster-count" aria-live="polite">${activeClassMembers(group).length}/${group.capacity} siswa dipilih</div>
       <div class="roster-list" id="class-roster-options">${choices || '<p>Belum ada siswa aktif untuk program dan jenjang ini.</p>'}</div>
       <p>Daftar baru berlaku untuk pertemuan mendatang yang QR-nya belum aktif dan belum punya reschedule siswa.</p>`});
   const form = dialog.querySelector('form');
@@ -168,7 +209,7 @@ function applyClassRoster(group,students) {
   const proposed = new Map(slots.map(session => [session.id,{...session,student:students[0] ?? '',students:[...students]}]));
   requireInput(students.length || !slots.length,'Sisakan minimal satu siswa untuk kelas dengan jadwal mendatang.');
   const pool = db.sessions.map(session => proposed.get(session.id) ?? session);
-  for (const slot of proposed.values()) validateSession(slot,slot.id,true,pool);
+  for (const slot of proposed.values()) validateSession(slot,slot.id,pool);
   group.students = students;
   for (const session of slots) Object.assign(session,proposed.get(session.id));
 }
@@ -186,27 +227,27 @@ function classPlanForm(key, draft = {}) {
   const group = classById(key);
   if (!group) return;
   if (!group.students.length) return classRosterForm(key);
-  const start = weekStart(addDays(localToday(),7));
   const defaults = group.pattern ?? [];
+  const start = addDays(weekStart(addDays(localToday(),7)),defaults[0]?.day ?? 0);
   const qr = group.qr ?? {before:10,after:20};
   const teachers = tutorOptions(group.subject,true);
   const frequency = draft.frequency ?? (defaults.length || 2);
   const slotFields = [0,1].map(i =>
     `<fieldset class="class-slot-field"${i ? ' data-second-slot' : ''}><legend>Pertemuan ${i+1}</legend><div class="form-grid">
-    ${selectField('day'+i,'Hari',classSlotDays,draft['day'+i] ?? defaults[i]?.day ?? (i ? 3 : 0))}
+    ${i ? selectField('day1','Hari pertemuan 2',classSlotDays,draft.day1 ?? defaults[1]?.day ?? 3) :
+      dateField('date','Tanggal mulai berlaku',draft.date ?? start)+'<div class="inline-note" id="first-meeting-day" aria-live="polite"></div>'}
     ${timeField('start'+i,'Jam mulai',draft['start'+i] ?? defaults[i]?.start ?? '09:00')}
     ${selectField('shift'+i,'Shift',[['','Pilih shift'],...shifts],draft['shift'+i] ?? defaults[i]?.shift)}
     ${textField('room'+i,'Ruang',draft['room'+i] ?? defaults[i]?.room ?? '',{attrs:'maxlength="35"'})}
     ${selectField('tutor'+i,'Pengajar pertemuan',[['','Ikuti pengajar utama'],...teachers],draft['tutor'+i] ?? defaults[i]?.tutor,true)}</div></fieldset>`).join('');
   formDialog(defaults.length ? 'Pola Pasca-Try Out' : 'Atur Pola Mingguan',clean(group.name),'class-plan',
     (defaults.length ? dateField('tryout','Tanggal try out Himawari',draft.tryout ?? '') : '')+
-    dateField('date','Mulai berlaku',draft.date ?? start)+
     selectField('frequency','Pertemuan per minggu',[[2,'2 pertemuan'],[1,'1 pertemuan']],frequency)+
     selectField('tutor','Pengajar utama',teachers,draft.tutor ?? group.tutor),
     {key,label:'Periksa jadwal',footer:slotFields+
       `<p>Durasi ${programMinutes(group.subject)} menit per pertemuan. Pilih Siang untuk jadwal pagi hingga sore atau Malam untuk jadwal malam. Fee mengikuti pilihan ini.</p>
       <p>${defaults.length ? 'Pola baru berlaku setelah tanggal try out. Jadwal sebelum tanggal mulai dan pertemuan yang sudah terkait absensi atau perubahan siswa tetap tersimpan.' :
-        'Pola ini berulang setiap minggu. Setiap siswa dapat mengikuti paling banyak dua pertemuan total setiap Senin–Minggu.'}</p>
+        'Pola ini berulang setiap minggu sesuai hari dari pertemuan pertama dan hari pertemuan kedua, jika ada.'}</p>
       <details class="room-demo"><summary>Atur jam buka dan tutup QR</summary><div class="form-grid">
         ${numberField('before','Buka sebelum mulai (menit)',draft.before ?? qr.before,0,180)}
         ${numberField('after','Tutup setelah mulai (menit)',draft.after ?? qr.after,1,180)}
@@ -216,10 +257,17 @@ function classPlanForm(key, draft = {}) {
   const updateFrequency = () => { second.hidden = second.disabled = form.elements.frequency.value === '1'; };
   form.elements.frequency.addEventListener('change',updateFrequency);
   updateFrequency();
+  const date = form.elements.date;
+  const updateDay = () => {
+    byId('first-meeting-day').textContent = validDate(date.value) ?
+      'Hari pertemuan 1 · '+formatDate(date.value,{weekday:'long'}) : 'Pilih tanggal untuk menetapkan hari pertemuan 1.';
+  };
+  date.addEventListener('change',updateDay);
+  updateDay();
 }
 function createClassSlots(group,monday,weeks,pattern) {
   return Array.from({length:weeks},(_,week) => pattern.map(({day,start,shift,room,tutor},weeklySlot) => ({
-    classId:group.id,title:group.name,subject:group.subject,level:group.level,tutor:tutor || group.tutor,student:group.students[0] ?? '',
+    classId:group.id,title:group.name,subject:group.subject,level:group.level,...(group.schoolGrade ? {schoolGrade:group.schoolGrade} : {}),tutor:tutor || group.tutor,student:group.students[0] ?? '',
     students:group.students.slice(),date:addDays(monday,week*7+day),start,end:nominalEnd(start,group.subject),shift,room,
     weeklySlot,weeklyWeek:addDays(monday,week*7),
   }))).flat().sort(bySchedule);
@@ -238,10 +286,10 @@ function prepareClassPlan(data,key) {
   if (syncWeeklySchedules(data.date)) save();
   requireInput(!group.pattern || validDate(data.tryout) && data.date > data.tryout,
     'Pola baru mulai berlaku setelah tanggal try out Himawari.');
-  validateClassRoster(group,group.students);
+  validateClassRoster(group,activeClassMembers(group));
   const frequency = Number(data.frequency ?? 2);
   requireInput([1,2].includes(frequency),'Pilih satu atau dua pertemuan per minggu.');
-  const pattern = Array.from({length:frequency},(_,i) => ({day:Number(data['day'+i]),start:data['start'+i],shift:data['shift'+i],room:data['room'+i],
+  const pattern = Array.from({length:frequency},(_,i) => ({day:i ? Number(data.day1) : (dateAt(data.date).getUTCDay()+6)%7,start:data['start'+i],shift:data['shift'+i],room:data['room'+i],
     ...(data['tutor'+i] ? {tutor:data['tutor'+i]} : {})}));
   requireInput(pattern.every(slot => Number.isInteger(slot.day) && slot.day >= 0 && slot.day <= 6 &&
     validSessionTime(slot.start) && shifts.includes(slot.shift) && slot.room),
@@ -255,9 +303,9 @@ function prepareClassPlan(data,key) {
   const last = classSessions(group).at(-1)?.date ?? data.date;
   const target = weeklyHorizon(data.date);
   const horizon = last > target ? addDays(weekStart(last),6) : target;
-  const retained = db.sessions.filter(session => session.classId !== group.id || session.date < data.date ||
+  const retained = db.sessions.filter(session => session.classId !== group.id || session.date < data.date || !Number.isInteger(session.weeklySlot) ||
     !isEditableClassSession(session) || db.changes.some(item => item.session === session.id) || db.covers.some(item => item.session === session.id));
-  const proposed = {...group,tutor,pattern,qr};
+  const proposed = {...group,students:activeClassMembers(group),tutor,pattern,qr};
   const slots = draftRecurringSessions(proposed,data.date,horizon,retained)
     .filter(session => sessionTimes(session).start - qr.before*60_000 > Date.now());
   const published = validateRecurringSessions(slots,retained,qr);
@@ -270,7 +318,7 @@ function submitClassPlan(data,key) {
   const hiddenFields = Object.entries(data).map(([name,value]) => `<input type="hidden" name="${clean(name)}" value="${clean(value)}">`).join('');
   formDialog('Pratinjau jadwal',clean(plan.group.name),'class-plan-publish','',{key,label:'Terbitkan jadwal',before:
     hiddenFields+`<input type="hidden" name="reviewed" value="${clean(planSignature(plan))}">`+
-    definition([['Mulai berlaku',formatDate(data.date)],['Pertemuan baru',plan.published.length],['Sesi terdampak yang dipertahankan',plan.preserved],['Siswa di kelas',plan.group.students.length]])+
+    definition([['Mulai berlaku',formatDate(data.date)],['Sesi terdampak yang dipertahankan',plan.preserved],['Siswa di kelas',plan.group.students.length]])+
     table(['Tanggal','Waktu','Ruang','Pengajar'],plan.published.slice(0,4).map(item => [
       formatDate(item.date),clean(displayTime(item)+' WIB · '+sessionShift(item)),clean(item.room),clean(showName('tutors',item.tutor))
     ]))+`<div class="actions start">${button('Kembali dan ubah','arrow-left','class-plan-edit','soft')}</div>`});
@@ -300,7 +348,7 @@ function draftRecurringSessions(group,from,through,pool) {
     .map(item => item.weeklyWeek+'|'+item.weeklySlot));
   const weeklyCount = new Map();
   for (const item of pool) {
-    if (item.classId !== group.id || item.date < monday || item.date > through) continue;
+    if (item.classId !== group.id || !Number.isInteger(item.weeklySlot) || item.date < monday || item.date > through) continue;
     const week = weekStart(item.date);
     weeklyCount.set(week,(weeklyCount.get(week) ?? 0)+1);
   }
@@ -317,7 +365,7 @@ function validateRecurringSessions(slots,existing,qr) {
   const pending = slots.map(session => {
     const item = {...session,id:id(),attendancePlan:newQrPlan(qr.before,qr.after)};
     try {
-      validateSession(item,'',true,pool);
+      validateSession(item,'',pool);
     } catch (error) {
       throw new Error(fullDay(item.date)+' · '+item.start+' WIB · '+error.message);
     }
@@ -361,8 +409,9 @@ function validClasses(data) {
   return data.classes === undefined || Array.isArray(data.classes) && data.classes.every(group =>
     matchesShape(group,{id:'s',name:'s',subject:'s',level:'s',tutor:'s',capacity:'n',students:'a'}) &&
     subjects.includes(group.subject) && sessionLevels.includes(group.level) && group.capacity >= 1 && group.capacity <= 40 &&
-    new Set(group.students).size === group.students.length && group.students.length <= group.capacity &&
-    group.students.every(key => data.students.some(person => person.id === key)) && data.tutors.some(tutor => tutor.id === group.tutor) &&
+    new Set(group.students).size === group.students.length && group.students.filter(key => data.students.some(person => person.id === key && person.status === 'Aktif')).length <= group.capacity &&
+    group.students.every(key => data.students.some(person => person.id === key)) &&
+    (group.schoolGrade === undefined || group.schoolGrade === '' || schoolGrades[group.level].includes(group.schoolGrade)) && data.tutors.some(tutor => tutor.id === group.tutor) &&
     (group.qr === undefined || matchesShape(group.qr,{before:'n',after:'n'}) && group.qr.before >= 0 && group.qr.before <= 180 &&
       group.qr.after >= 1 && group.qr.after <= 180) &&
     (group.weekly === undefined || matchesShape(group.weekly,{from:'d',through:'d'}) &&

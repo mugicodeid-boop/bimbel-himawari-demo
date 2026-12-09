@@ -27,7 +27,7 @@ function weeklyAgenda() {
   return `${agendaFilters(false)}<div class="weekly-agenda">
     <div class="agenda-calendar-head"><div>
       <h2>${formatDate(first,{day:'numeric',month:'short'})} – ${formatDate(last)}</h2>
-      <p>${state.role === 'student' ? weeklyStudentBookings(currentActor(),first).length+' dari '+WEEKLY_STUDENT_SESSIONS+' pertemuan minggu ini' :
+      <p>${state.role === 'student' ? weeklyStudentBookings(currentActor(),first).length+' pertemuan minggu ini' :
         items.length+' pertemuan · '+occupied+' hari terjadwal'} · WIB</p>
     </div><div class="actions">
       ${button('','chevron-left','week','small','data-key="-7" aria-label="Minggu sebelumnya"')}
@@ -299,9 +299,11 @@ function sessionAttendanceDetail(session) {
   if (!canViewClassAttendance(session)) return;
   const editable = canEdit();
   const {tutor,roster,scanned,active} = attendanceSnapshot(session);
+  if (editable) roster.sort((a,b) => newestCorrection(a.entry,b.entry));
   const qr = roomGate(session);
   const scanLabel = entry => entry?.time && entry.time !== '—' ? clean(entry.time)+' WIB' : '—';
-  const correction = entry => entry && !entry.preview && entry.status !== RESCHEDULED ? openButton('Koreksi','attendance-correction',entry.id) : '—';
+  const correction = entry => entry && !entry.preview && entry.status !== RESCHEDULED ?
+    button('Koreksi','','attendance-correction','small',`data-key="${clean(entry.id)}" data-class-attendance`) : '—';
   showDialog('Absensi Kelas',clean(session.title)+' · '+clean(sessionLevel(session) || 'Jenjang belum diatur')+' · '+sessionShift(session),
     definition([['Tanggal dan jam',datedSession(session)+' WIB'],['Ruang',session.room],['Status QR',agendaQrStatus(session)],
       ['QR aktif',qr ? windowLabel(qr.opened)+' – '+windowLabel(qr.until) : '—']])+

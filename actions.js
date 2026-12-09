@@ -48,21 +48,14 @@ function attachSessionFields(existing) {
     for (const item of validWeek) {
       for (const participant of activeRoster(item)) used.set(participant,(used.get(participant) ?? 0)+1);
     }
-    const eligible = activeStudents().filter(item => programsFor(item).includes(subject.value) && studentFitsLevel(item,level.value));
+    const eligible = activeStudents().filter(item => programsFor(item).includes(subject.value) && studentFitsSubjectLevel(item,subject.value,level.value));
     const people = group ? group.students.map(key => pick('students',key)).filter(Boolean) : eligible;
-    const updateSelection = !group && choiceKey !== subject.value+'|'+level.value;
-    if (updateSelection) selected.clear();
-    for (const key of selected) {
-      if ((used.get(key) ?? 0) >= WEEKLY_STUDENT_SESSIONS) selected.delete(key);
-    }
+    if (!group && choiceKey !== subject.value+'|'+level.value) selected.clear();
     choiceKey = subject.value+'|'+level.value;
     const visible = people.filter(item => group || selected.has(item.id) || (item.name+' '+item.grade).toLowerCase().includes(query));
-    extraRoster.innerHTML = visible.length ? visible.map(item => {
-      const full = (used.get(item.id) ?? 0) >= WEEKLY_STUDENT_SESSIONS;
-      return `<label class="roster-choice">
-        ${group ? '' : `<input type="checkbox" name="students" value="${clean(item.id)}" ${selected.has(item.id) ? 'checked' : ''} ${full ? 'disabled' : ''}>`}
-        <span>${clean(item.name)}</span><small>${clean(item.grade)} · ${full ? 'Kuota penuh' : (used.get(item.id) ?? 0)+'/2 terjadwal'}</small></label>`;
-    }).join('') : '<p>Tidak ada siswa yang cocok. Periksa program, jenjang, atau pencarian.</p>';
+    extraRoster.innerHTML = visible.length ? visible.map(item => `<label class="roster-choice">
+        ${group ? '' : `<input type="checkbox" name="students" value="${clean(item.id)}" ${selected.has(item.id) ? 'checked' : ''}>`}
+        <span>${clean(item.name)}</span><small>${clean(item.grade)} · ${used.get(item.id) ?? 0} terjadwal minggu ini</small></label>`).join('') : '<p>Tidak ada siswa yang cocok. Periksa program, jenjang, atau pencarian.</p>';
     byId('session-roster-count').textContent = group ? group.students.length+' anggota kelas' : selected.size+' siswa dipilih';
   }
   function update() {
@@ -78,7 +71,7 @@ function attachSessionFields(existing) {
     const program = subject.value;
     tutor.innerHTML = optionList([['','Pilih pengajar'],...tutorOptions(program,true)],tutor.value || group?.tutor);
     if (student) {
-      const eligible = activeStudents().filter(item => programsFor(item).includes(program) && studentFitsLevel(item,level.value) ||
+      const eligible = activeStudents().filter(item => programsFor(item).includes(program) && studentFitsSubjectLevel(item,program,level.value) ||
         existing?.subject === program && sessionLevel(existing) === level.value && sessionRoster(existing).includes(item.id));
       student.innerHTML = optionList([['','Pilih siswa'],...eligible.map(item => [item.id,item.name])],student.value);
     }
@@ -122,27 +115,64 @@ function studentDetail(item) {
       const next = classSessions(group).find(session => activeRoster(session).includes(item.id) && sessionTimes(session).end > Date.now());
       return [clean(group.name),next ? clean(datedSession(next))+' WIB' : 'Belum ada jadwal',openButton('Buka kelas','class-detail',group.id)];
     })) : '<p>Belum terdaftar di kelas tetap.</p>')+
-    dialogActions(openButton('Edit profil','student-form',item.id)+(pending.length ? openButton('Tempatkan ke kelas','place-student',item.id) : '')));
+    (item.status === 'Aktif' ? '<h3 class="dialog-subheading">Mata pelajaran</h3>'+
+      table(['Mata pelajaran','Tingkatan sekolah','Tingkatan kelas'],programsFor(item).map(subject => {
+        const details = item.subjectDetails?.[subject];
+        return [clean(subject),clean(details?.level ?? gradeLevel(item.grade) ?? '—'),clean(details?.schoolGrade ?? item.grade)];
+      })) : '')+
+    dialogActions(openButton('Edit profil','student-form',item.id)+(item.status === 'Aktif' ? openButton('Mata Pelajaran','student-subject',item.id) : '')+
+      (pending.length ? openButton('Tempatkan ke kelas','place-student',item.id) : '')));
+}
+function studentSubjectForm(key) {
+  const person = pick('students',key);
+  if (person?.status !== 'Aktif') return;
+  const subject = programsFor(person).find(item => !person.subjectDetails?.[item]) ?? subjects[0];
+  formDialog('Mata Pelajaran',clean(person.name),'student-subject',
+    selectField('subject','Mata Pelajaran',subjects,subject)+schoolFields(gradeLevel(person.grade),person.grade.match(/^\d+/)?.[0]),
+    {key,label:'Simpan mata pelajaran'});
+  const form = dialog.querySelector('form');
+  const updateGrades = bindGradeOptions(form);
+  form.elements.subject.addEventListener('change',() => {
+    const current = person.subjectDetails?.[form.elements.subject.value];
+    form.elements.level.value = current?.level ?? (form.elements.subject.value === 'Persiapan UTBK' ? 'UTBK' : gradeLevel(person.grade));
+    updateGrades();
+    form.elements.schoolGrade.value = current?.schoolGrade ?? person.grade.match(/^\d+/)?.[0] ?? '';
+  });
+  form.elements.subject.dispatchEvent(new Event('change'));
+}
+function submitStudentSubject(data,key) {
+  const person = pick('students',key);
+  const {subject,level,schoolGrade} = data;
+  requireInput(person?.status === 'Aktif' && subjects.includes(subject) && schoolGrades[level]?.includes(schoolGrade),
+    'Pilih mata pelajaran, tingkatan sekolah, dan tingkatan kelas.');
+  requireInput((subject === 'Persiapan UTBK') === (level === 'UTBK'),'Pilih tingkatan sekolah yang sesuai mata pelajaran.');
+  const programs = [...new Set([...programsFor(person),subject])];
+  const subjectDetails = {...person.subjectDetails,[subject]:{level,schoolGrade}};
+  const updated = {...person,program:programs[0],programs,subjectDetails};
+  const conflict = (db.classes ?? []).find(group => group.subject === subject && group.students.includes(key) && !classMatches(updated,group));
+  requireInput(!conflict,conflict ? 'Siswa masih terdaftar di '+conflict.name+' dengan tingkatan berbeda.' : '');
+  Object.assign(person,{program:programs[0],programs,subjectDetails});
+  auditAndRender(subject+' disimpan untuk '+person.name+'.','user-round');
+  if (eligiblePlacementClasses(person).some(group => group.subject === subject)) placeStudentForm(key,subject);
+  else studentDetail(person);
 }
 function eligiblePlacementClasses(person) {
   const pending = pendingProgramsByStudent().get(person.id);
-  const upcoming = upcomingClassSessions();
-  return (db.classes ?? []).filter(group => pending?.includes(group.subject) && classMatches(person,group) &&
-    group.students.length < group.capacity && upcoming.has(group.id) && !group.weekly?.issue);
+  return (db.classes ?? []).filter(group => pending?.includes(group.subject) && classMatches(person,group) && classSeatsAvailable(group) > 0);
 }
-function placeStudentForm(key) {
+function placeStudentForm(key,subject = '') {
   const person = pick('students',key);
   if (person?.status !== 'Aktif') return;
-  const options = eligiblePlacementClasses(person);
+  const options = eligiblePlacementClasses(person).filter(group => !subject || group.subject === subject);
   formDialog('Tempatkan siswa',clean(person.name),'place-student',
-    selectField('group','Kelas tujuan',[['','Pilih kelas'],...options.map(group => [group.id,group.name+' · '+(group.capacity-group.students.length)+' kursi kosong'])]),
-    {key,label:'Masukkan ke kelas',submitDisabled:!options.length,before:options.length ? '' : '<div class="inline-note">Belum ada kelas dengan program, jenjang, jadwal, dan kursi yang sesuai.</div>'});
+    selectField('group','Kelas tujuan',[['','Pilih kelas'],...options.map(group => [group.id,group.name+' · '+classSeatsAvailable(group)+' kursi kosong'])]),
+    {key,label:'Masukkan ke kelas',submitDisabled:!options.length,before:options.length ? '' : '<div class="inline-note">Belum ada kelas dengan mata pelajaran, tingkatan, dan kursi yang sesuai.</div>'});
 }
 function submitPlaceStudent(data,key) {
   const person = pick('students',key);
   const group = classById(data.group);
   requireInput(person && group && eligiblePlacementClasses(person).includes(group),'Pilih kelas yang masih sesuai dan memiliki kursi kosong.');
-  applyClassRoster(group,[...group.students,person.id]);
+  applyClassRoster(group,[...activeClassMembers(group),person.id]);
   auditAndRender(person.name+' masuk '+group.name+'.','user-round-plus');
 }
 function applicantForm() {
@@ -175,10 +205,10 @@ function submitAssignApplicant(data,key) {
 }
 function activateForm(item) {
   if (!item || ['Disetujui','Ditolak'].includes(item.status)) return;
-  const groups = (db.classes ?? []).filter(group => classMatches({...item,status:'Aktif'},group) && group.students.length < group.capacity && group.pattern?.length);
+  const groups = (db.classes ?? []).filter(group => classMatches({...item,status:'Aktif'},group) && classSeatsAvailable(group) > 0);
   if (groups.length) {
     formDialog('Tempatkan siswa',clean(item.name)+' · '+clean(programsLabel(item)),'class-admit',
-      selectField('group','Kelas',[['','Pilih kelas'],...groups.map(group => [group.id,group.name+' · '+(group.capacity-group.students.length)+' kursi kosong'])]),
+      selectField('group','Kelas',[['','Pilih kelas'],...groups.map(group => [group.id,group.name+' · '+classSeatsAvailable(group)+' kursi kosong'])]),
       {key:item.id,label:'Aktifkan dan masukkan ke kelas',footer:'<div id="admit-preview" class="inline-note">Pilih kelas untuk melihat jadwal mingguan.</div>'});
     dialog.querySelector('[name="group"]').addEventListener('change',event => {
       const group = classById(event.target.value);
@@ -198,9 +228,9 @@ function submitClassAdmission(data,key) {
   const {name,school,grade,parent,contact} = item;
   const student = {id:id(),name,school,grade,parent,contact,program:item.program,programs:programsFor(item),joined:localToday(),status:'Aktif'};
   const group = classById(data.group);
-  requireInput(group?.pattern?.length && classMatches(student,group) && group.students.length < group.capacity,
+  requireInput(group && classMatches(student,group) && classSeatsAvailable(group) > 0,
     'Pilih kelas yang sesuai dan masih memiliki kursi kosong.');
-  if (group) applyClassRoster(group,[...group.students,student.id]);
+  if (group) applyClassRoster(group,[...activeClassMembers(group),student.id]);
   db.students.unshift(student);
   item.status = 'Disetujui';
   item.studentId = student.id;
@@ -253,7 +283,7 @@ function sessionForm(item, moving = false) {
         <label class="field"><span>Cari peserta</span><input type="search" id="session-student-search" placeholder="Nama atau jenjang"></label>
         <div id="session-roster-count" class="inline-note" role="status"></div>
         <div id="new-session-roster" class="roster-list"></div></fieldset>` : '')+
-        '<p>Jam selesai mengikuti durasi program. Kuota setiap siswa dihitung lintas program dengan batas dua pertemuan per minggu.</p>'});
+        '<p>Jam selesai mengikuti durasi program. Sistem mengecek benturan jadwal pengajar, siswa, dan ruang.</p>'});
   attachSessionFields(item);
   if (group) {
     const {subject,level,title,student} = dialog.querySelector('form').elements;
@@ -318,7 +348,7 @@ function extraForm(session) {
     selectField('student','Siswa',roster.map(student => [student,showName('students',student)]))+numberField('minutes','Durasi (menit)',30,1,600)+numberField('bill','Tambahan tagihan (Rp)',0,0)+notesField('reason','Alasan tambahan waktu'),
     {key:session.id});
 }
-function attendanceCorrectionForm(key) {
+function attendanceCorrectionForm(key,buttonEl) {
   const item = db.attendance.find(entry => entry.id === key && entry.status !== RESCHEDULED);
   if (!item) return;
   const name = showName(item.type === 'tutor' ? 'tutors' : 'students',item.person);
@@ -327,7 +357,9 @@ function attendanceCorrectionForm(key) {
   formDialog('Koreksi Absensi',clean(name)+' · '+formatDate(item.date),'attendance-correction',
     selectField('status','Status yang benar',attendanceStatuses,item.status)+
     textField('time','Jam hadir (WIB)',item.time === '—' ? '' : item.time,{type:'time',optional:true})+
-    notesField('reason','Alasan koreksi'),{key,label:'Simpan koreksi',before:definition([['Status saat ini',item.status],['Sumber catatan',item.source]])+log});
+    notesField('reason','Alasan koreksi'),{key,label:'Simpan koreksi',before:
+      (buttonEl?.hasAttribute('data-class-attendance') ? '<input type="hidden" name="returnToClass" value="1">' : '')+
+      definition([['Status saat ini',item.status],['Sumber catatan',item.source]])+log});
 }
 function submitAttendanceCorrection(data,key) {
   const item = db.attendance.find(entry => entry.id === key && entry.status !== RESCHEDULED);
@@ -336,12 +368,19 @@ function submitAttendanceCorrection(data,key) {
   requireInput(!wasPresent(data) || /^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/.test(attendanceTime),'Isi jam hadir yang benar.');
   requireInput(item.status !== data.status || item.time !== attendanceTime,'Ubah status atau jam sebelum menyimpan koreksi.');
   item.corrections.unshift({date:localToday(),admin:actorName(),before:item.status+' · '+item.time,after:data.status+' · '+attendanceTime,reason:data.reason});
-  Object.assign(item,{status:data.status,time:attendanceTime});
+  Object.assign(item,{status:data.status,time:attendanceTime,correctedAt:Date.now()});
+  if (state.page === 'attendance') {
+    state.pageIndex = 0;
+    state.q = '';
+    state.filter = '';
+  }
   const final = db.payroll[item.date.slice(0,7)];
   if (final && item.session && !item.preview) {
     (final.review ??= []).push({session:item.session,date:localToday(),actor:actorName(),reason:data.reason});
   }
   auditAndRender('Koreksi absensi disimpan dengan riwayat.','scan-line');
+  if (data.returnToClass && item.session) sessionAttendanceDetail(getSession(item.session));
+  else if (state.page === 'attendance') window.scrollTo(0,0);
 }
 function pointForm() {
   formDialog('Catat Poin','Pilih siswa dan alasan perubahan saldo.','points',selectField('student','Siswa',studentOptions(true))+
@@ -364,19 +403,53 @@ function invoiceDetail(item) {
     definition([['Jatuh tempo',formatDate(item.due)],['Sisa tagihan',rupiah(item.total-paid)]])+`<h3 class="dialog-subheading">Riwayat Pembayaran</h3>`+ledger+
     dialogActions(canEdit() && item.total > paid ? openButton('Catat bayar','pay-form',item.id) : ''));
 }
+const paymentMethods = ['Tunai','Transfer bank','QRIS','Lainnya'];
+const requiresPaymentImage = method => method === 'QRIS' || method === 'Transfer bank';
+const paymentImage = value => typeof value === 'string' && /^data:image\/(?:webp|jpeg);base64,[A-Za-z0-9+/]+=*$/.test(value) && value.length <= 240000;
+const paymentProgram = (invoice,payment) => payment?.program || (subjects.includes(billingKind(invoice)) ? billingKind(invoice) :
+  programsLabel(pick('students',invoice.student)) || '—');
+const paymentWhen = payment => formatDate(payment.date)+(validSessionTime(payment.time ?? '') ? ' · '+payment.time+' WIB' : '');
+
+async function preparePaymentImage(file) {
+  requireInput(file?.size > 0 && file.size <= 12000000 && ['image/png','image/jpeg','image/webp'].includes(file.type),
+    'Unggah foto atau screenshot PNG, JPG, atau WebP maksimal 12 MB.');
+  let bitmap;
+  try { bitmap = await createImageBitmap(file); } catch { throw new Error('Gambar bukti pembayaran tidak bisa dibaca.'); }
+  try {
+    const canvas = document.createElement('canvas');
+    const ratio = Math.min(1,1400/Math.max(bitmap.width,bitmap.height));
+    canvas.width = Math.max(1,Math.round(bitmap.width*ratio));
+    canvas.height = Math.max(1,Math.round(bitmap.height*ratio));
+    const context = canvas.getContext('2d',{alpha:false});
+    context.fillStyle = '#fff';
+    context.fillRect(0,0,canvas.width,canvas.height);
+    context.drawImage(bitmap,0,0,canvas.width,canvas.height);
+    for (const quality of [.82,.65,.48]) {
+      const value = canvas.toDataURL('image/jpeg',quality);
+      if (paymentImage(value)) return value;
+    }
+    throw new Error('Ukuran gambar bukti terlalu besar. Potong gambar di sekitar bukti pembayaran, lalu unggah kembali.');
+  } finally {
+    bitmap.close();
+  }
+}
+
 function paymentReceipt(invoice,index) {
   const payment = invoice?.payments[index];
   if (!payment) return null;
   return [
-    ['Siswa',studentRecord(invoice)],['Periode',monthLabel(invoice.period)],['Tanggal bayar',formatDate(payment.date)],
-    ['Nominal',rupiah(payment.amount)],['Metode',payment.method],['Referensi',payment.note || '—'],
+    ['Nama Siswa',studentRecord(invoice)],['Periode',monthLabel(invoice.period)],['Program',paymentProgram(invoice,payment)],
+    ['Pembayaran',payment.method],['Nominal',rupiah(payment.amount)],['Nama Admin',payment.admin || '—'],['Waktu Pembayaran',paymentWhen(payment)],
   ];
 }
 function receiptDetail(invoice,index) {
   if (!canViewInvoice(invoice)) return;
   const data = paymentReceipt(invoice,index);
   if (!data) return;
-  showDialog('Bukti Pembayaran',clean(studentRecord(invoice))+' · '+monthLabel(invoice.period),definition(data)+
+  const payment = invoice.payments[index];
+  const image = paymentImage(payment.proof) ? `<img class="payment-proof" src="${payment.proof}" alt="Foto bukti pembayaran">` :
+    requiresPaymentImage(payment.method) ? '<p>Gambar bukti pembayaran belum tersedia untuk transaksi ini.</p>' : '';
+  showDialog('Bukti Pembayaran',clean(studentRecord(invoice))+' · '+monthLabel(invoice.period),definition(data)+image+
     dialogActions(openButton('Detail tagihan','invoice-detail',invoice.id)+button('Cetak / PDF','printer','receipt-print','primary',receiptAttributes(invoice.id,index))));
 }
 function payForm(item) {
@@ -385,7 +458,20 @@ function payForm(item) {
   if (remainder <= 0) return toast('Tagihan ini sudah lunas.',true);
   formDialog('Catat Pembayaran',clean(studentRecord(item))+' · Sisa '+rupiah(remainder),'payment',
     numberField('amount','Nominal dibayar (Rp)',remainder,1,remainder)+dateField('date','Tanggal pembayaran',localToday())+
-    selectField('method','Metode',['Transfer bank','Tunai','QRIS','Lainnya'])+notesField('note','Referensi bukti pembayaran','',true),{key:item.id});
+    timeField('time','Jam pembayaran (WIB)',localTime())+selectField('method','Metode',paymentMethods)+
+    `<div class="payment-proof-fields stack" data-payment-proof>${groupField('Foto atau screenshot bukti pembayaran',
+      '<input type="file" name="proof" accept="image/png,image/jpeg,image/webp">',true)}<p>PNG, JPG, atau WebP, maksimal 12 MB.</p></div>`,{key:item.id});
+  const form = dialog.querySelector('form');
+  const {method,proof} = form.elements;
+  const updateProof = () => {
+    const required = requiresPaymentImage(method.value);
+    form.querySelector('[data-payment-proof]').hidden = !required;
+    proof.required = required;
+    proof.disabled = !required;
+    if (!required) proof.value = '';
+  };
+  method.addEventListener('change',updateProof);
+  updateProof();
 }
 function ratesForm() {
   const labels = {day:'Siang ≤ 2 tahun',night:'Malam ≤ 2 tahun',seniorDay:'Siang > 2 tahun',seniorNight:'Malam > 2 tahun',extra:'Extra per jam'};
@@ -691,8 +777,11 @@ function exportSheet(data, slug) {
     toast('File Excel tidak dapat dibuat.',true);
   }
 }
-function printData(data, subtitle = monthLabel(state.period)) {
-  byId('print-view').innerHTML = `<h1>${clean(data.title)}</h1><p>Bimbel Himawari · ${clean(subtitle)} · Data demo</p>${data.summary ? definition(data.summary) : ''}${table(data.headers.map(clean),data.rows.map(row => row.map(clean)))}`;
+async function printData(data, subtitle = monthLabel(state.period)) {
+  byId('print-view').innerHTML = `<h1>${clean(data.title)}</h1><p>Bimbel Himawari · ${clean(subtitle)} · Data demo</p>${data.summary ? definition(data.summary) : ''}${table(data.headers.map(clean),data.rows.map(row => row.map(clean)))}
+    ${paymentImage(data.proof) ? `<img class="payment-proof" src="${data.proof}" alt="Foto bukti pembayaran">` : ''}`;
+  const proof = byId('print-view').querySelector('.payment-proof');
+  if (proof) await proof.decode().catch(() => {});
   document.body.classList.add('printing');
   window.print();
   document.body.classList.remove('printing');
@@ -716,7 +805,7 @@ function upsert(items, key, values) {
   return added;
 }
 const roomKey = room => room.trim().replace(/\s+/g,' ').toLowerCase();
-function validateSession(item, key = '', checkWeekly = false, pool = db.sessions) {
+function validateSession(item, key = '', pool = db.sessions) {
   const tutor = db.tutors.find(t => t.id === item.tutor && t.status === 'Aktif');
   requireInput(item.title && item.room && validDate(item.date) && validSessionTime(item.start) && validSessionTime(item.end) && item.start < item.end,'Isi nama sesi dan ruang. Jam selesai harus setelah jam mulai.');
   requireInput(tutor && subjectsForTutor(tutor).includes(item.subject),'Pilih tutor aktif yang mengampu mata pelajaran sesi.');
@@ -728,7 +817,6 @@ function validateSession(item, key = '', checkWeekly = false, pool = db.sessions
       activeRoster(other).some(student => roster.has(student)) ? 'Ada siswa yang sudah terjadwal' : '';
     if (reason) throw new Error(reason+' di kelas '+other.title+' ('+other.start+'–'+agendaEnd(other)+' WIB).');
   }
-  if (checkWeekly) validateWeeklyCapacity(item,key,pool);
 }
 function submitStudent(data,key) {
   requireInput(data.name && data.grade && data.school && data.parent && data.contact,'Lengkapi semua informasi siswa.');
@@ -816,7 +904,7 @@ function submitSession(data,key) {
   requireInput(!classId || group,'Kelas pilihan sudah tidak tersedia.');
   if (group) {
     const roster = existing ? sessionRoster(existing) : group.students.filter(key => pick('students',key)?.status === 'Aktif');
-    Object.assign(record,{classId:group.id,title:existing?.title ?? group.name,subject:group.subject,level:group.level,student:roster[0],students:roster});
+    Object.assign(record,{classId:group.id,title:existing?.title ?? group.name,subject:group.subject,level:group.level,schoolGrade:group.schoolGrade ?? '',student:roster[0],students:roster});
   } else if (!existing) {
     record.students = [...new Set(students)];
     record.student = record.students[0];
@@ -832,13 +920,13 @@ function submitSession(data,key) {
   requireInput(roster.length && roster.length <= (group?.capacity ?? classCapacity(record.level)),'Pilih siswa sesuai kapasitas pertemuan.');
   requireInput(roster.every(key => {
     const student = db.students.find(item => item.id === key);
-    return student?.status === 'Aktif' && programsFor(student).includes(record.subject) && studentFitsLevel(student,record.level) ||
+    return student?.status === 'Aktif' && programsFor(student).includes(record.subject) && studentFitsSubjectLevel(student,record.subject,record.level,group?.schoolGrade) ||
       existing?.subject === record.subject && sessionLevel(existing) === record.level && sessionRoster(existing).includes(key);
   }),'Peserta harus sesuai program dan jenjang kelas.');
   requireInput(validDate(record.date) && record.date <= addDays(localToday(),364) && sessionTimes(record).start > Date.now(),
     'Pilih waktu pertemuan mendatang dalam satu tahun.');
   if (syncWeeklySchedules(record.date)) save();
-  validateSession(record,key,true);
+  validateSession(record,key);
   if (existing) {
     const before = datedSession(existing)+' · '+sessionLevel(existing)+' · '+sessionShift(existing)+' · '+existing.room+' · '+showName('tutors',existing.tutor);
     const previous = {...existing};
@@ -907,14 +995,31 @@ function submitInvoice(data) {
     auditAndRender('Tagihan dibuat untuk '+showName('students',data.student)+'.','receipt');
   });
 }
-function submitPayment(data,key) {
+async function submitPayment(data,key) {
+  const actor = billingActor();
+  requireInput(paymentMethods.includes(data.method) && validDate(data.date) && validSessionTime(data.time ?? ''),
+    'Isi tanggal, jam pembayaran, dan metode pembayaran.');
+  const proof = requiresPaymentImage(data.method) ? await preparePaymentImage(data.proof) : '';
   return withBillingWrite(() => {
+    requireInput(billingActor() === actor,'Buka kembali pembayaran dari akun yang sama.');
     const invoice = db.invoices.find(item => item.id === key);
     const amount = Number(data.amount);
     requireInput(invoice && Number.isSafeInteger(amount) && amount > 0 && amount <= invoice.total-moneyPaid(invoice),'Nominal pembayaran melebihi sisa tagihan atau tidak valid.');
-    requireInput(validDate(data.date) && data.method,'Isi tanggal dan metode pembayaran.');
-    invoice.payments.push({...data,amount});
-    auditAndRender('Pembayaran dicatat · '+studentRecord(invoice),'wallet');
+    const payment = {amount,date:data.date,time:data.time,method:data.method,note:'',admin:actorName(),
+      program:paymentProgram(invoice),...(proof ? {proof} : {})};
+    invoice.payments.push(payment);
+    const message = 'Pembayaran dicatat · '+studentRecord(invoice);
+    activity(message,'wallet');
+    try {
+      localStorage.setItem(DB_KEY,JSON.stringify(db));
+    } catch {
+      invoice.payments.pop();
+      db.activity.shift();
+      throw new Error('Pembayaran belum tersimpan karena penyimpanan browser penuh atau dibatasi.');
+    }
+    dismiss();
+    render(false);
+    toast(message);
   });
 }
 const backupArrays = ['students','tutors','sessions','attendance','invoices','applicants','points','changes','covers','extras','notifications','activity'];
@@ -949,9 +1054,14 @@ function validBackup(restored) {
   if (restored.employees !== undefined && (!Array.isArray(restored.employees) || !restored.employees.every(item =>
     matchesShape(item,shape.employees) && typeof item.id === 'string'))) return false;
   if (![...restored.students,...restored.applicants].every(item => item.programs === undefined || Array.isArray(item.programs) && item.programs.length > 0 && item.programs.every(program => subjects.includes(program)))) return false;
+  if (!restored.students.every(item => item.subjectDetails === undefined || item.subjectDetails &&
+    typeof item.subjectDetails === 'object' && !Array.isArray(item.subjectDetails) &&
+    Object.entries(item.subjectDetails).every(([subject,details]) => subjects.includes(subject) &&
+      details && schoolGrades[details.level]?.includes(details.schoolGrade)))) return false;
   if (!restored.tutors.every(item => item.subjects === undefined || Array.isArray(item.subjects) && item.subjects.length &&
     item.subjects.every(subject => subjects.includes(subject)))) return false;
-  if (!restored.invoices.every(item => item.payments.every(payment => matchesShape(payment,{amount:'n',date:'d',method:'s',note:'s'})))) return false;
+  if (!restored.invoices.every(item => item.payments.every(payment => matchesShape(payment,{amount:'n',date:'d',method:'s',note:'s'}) &&
+    (payment.proof === undefined || paymentImage(payment.proof))))) return false;
   if (!restored.attendance.every(item => item.corrections.every(change => matchesShape(change,{date:'d',admin:'s',before:'s',after:'s',reason:'s'})))) return false;
   const rateKeys = ['day','night','seniorDay','seniorNight','extra'];
   if (!rateKeys.every(key => Number.isSafeInteger(restored.rates[key]) && restored.rates[key] >= 0)) return false;
@@ -1014,6 +1124,8 @@ const managementForms = {
   'class-plan':submitClassPlan,
   'class-plan-publish':publishClassPlan,
   'class-settings':submitClassSettings,
+  'class-revise':submitClassRevision,
+  'student-subject':submitStudentSubject,
   'class-admit':submitClassAdmission,
   'move-source':data => studentMoveForm(data.session),
   'move-student':submitStudentMove,
@@ -1060,8 +1172,8 @@ async function handleSubmit(event) {
       requireInput(canUseManagement(action),'Akun ini tidak memiliki akses untuk menyimpan perubahan.');
       return managementForms[action]?.(data,form.dataset.key || '');
     };
-    if (['admin-add','admin-access','assign-applicant','class-admit','place-student','class-plan','class-plan-publish',
-        'class-roster','class-settings','class-create','review','cover','session'].includes(action)) await withLatestDemoData(submitAction);
+    if (['admin-add','admin-access','assign-applicant','class-admit','place-student','student-subject','class-revise','class-plan','class-plan-publish',
+        'class-roster','class-settings','class-create','review','cover','session','attendance-correction'].includes(action)) await withLatestDemoData(submitAction);
     else await submitAction();
   } catch (error) {
     formError(error.message || 'Data belum dapat disimpan.',form);
@@ -1079,6 +1191,8 @@ const managementActions = {
   'class-roster':classRosterForm,
   'class-plan':key => classPlanForm(key),
   'class-settings':classSettings,
+  'class-revise':classReviseForm,
+  'student-subject':studentSubjectForm,
   'class-plan-edit':() => {
     const form = dialog.querySelector('[data-form="class-plan-publish"]');
     if (form) {
@@ -1088,7 +1202,7 @@ const managementActions = {
   },
   'student-form':key => studentForm(pick('students',key)),
   'student-detail':key => studentDetail(pick('students',key)),
-  'place-student':placeStudentForm,
+  'place-student':key => placeStudentForm(key),
   'assign-applicant':assignApplicantForm,
   'applicant-form':applicantForm,
   'applicant-detail':key => applicantDetail(pick('applicants',key)),
@@ -1194,8 +1308,9 @@ const generalActions = {
   'receipt-print':(key,el) => {
     const invoice = pick('invoices',key);
     if (!canViewInvoice(invoice)) return;
-    const data = paymentReceipt(invoice,Number(el.dataset.index));
-    if (data) printData({title:'Bukti Pembayaran',headers:['Keterangan','Detail'],rows:data},monthLabel(invoice.period));
+    const index = Number(el.dataset.index);
+    const data = paymentReceipt(invoice,index);
+    if (data) printData({title:'Bukti Pembayaran',headers:['Keterangan','Detail'],rows:data,proof:invoice.payments[index].proof},monthLabel(invoice.period));
   },
   'personal-preview':previewPersonalAttendance,
   'self-move-form':key => { if (state.role === 'student') studentMoveForm(key); },

@@ -12,6 +12,7 @@ const scopedAttendance = () => {
   return db.attendance.filter(item => item.type === state.role && item.person === person);
 };
 const byNewest = (a,b) => b.date.localeCompare(a.date);
+const newestCorrection = (a,b) => (b?.correctedAt ?? 0) - (a?.correctedAt ?? 0);
 const todaySessions = () => sessionsForRole().filter(item => item.date === localToday() && (state.role !== 'student' || !isMovedOut(item,currentActor()))).sort((a,b) => a.start.localeCompare(b.start));
 const classIcon = subject => ({'Matematika':'calculator','Bahasa Inggris':'languages','IPA':'flask-conical','Calistung':'book-open','Persiapan UTBK':'notebook-pen'})[subject] || 'book-open';
 const classColor = subject => ({'Bahasa Inggris':'t-violet','IPA':'t-green','Calistung':'t-amber','Persiapan UTBK':'t-sky'})[subject] || '';
@@ -66,7 +67,7 @@ function studentDashboard() {
         'Jadwal muncul setelah Himawari menempatkanmu di kelas.'}</p>
       ${personalClassAction(featured,'student')}
     </div><div class="workspace-focus-counts">
-      <a href="#schedule"><strong>${weeklyStudentBookings(person,today).length} / ${WEEKLY_STUDENT_SESSIONS}</strong><span>Pertemuan minggu ini</span></a>
+      <a href="#schedule"><strong>${weeklyStudentBookings(person,today).length}</strong><span>Pertemuan minggu ini</span></a>
       <a href="#my-billing"><strong>${open.length}</strong><span>Tagihan terbuka</span></a>
     </div></section>
     <div class="dashboard-grid workspace-dashboard"><section class="panel animate" style="--order:2">
@@ -89,13 +90,6 @@ function pendingProgramsByStudent() {
     for (const student of group.students) {
       if (!placed.has(student)) placed.set(student,new Set());
       placed.get(student).add(group.subject);
-    }
-  }
-  for (const session of db.sessions) {
-    if (session.classId || sessionTimes(session).end < Date.now()) continue;
-    for (const student of activeRoster(session)) {
-      if (!placed.has(student)) placed.set(student,new Set());
-      placed.get(student).add(session.subject);
     }
   }
   return new Map(activeStudents().map(student => [student.id,programsFor(student).filter(program => !placed.get(student.id)?.has(program))])
@@ -194,7 +188,7 @@ function attendance() {
   }
   const type = state.role === 'tutor' || state.tab === 'tutor' ? 'tutor' : 'student';
   const rows = scopedAttendance().filter(item => item.type === type && isInPeriod(item) && (!state.dateOnly || item.date === state.date) && (!state.filter || item.status === state.filter) &&
-    queryMatches(showName(type === 'tutor' ? 'tutors' : 'students',item.person),item.status)).sort((a,b) => byNewest(a,b) || b.time.localeCompare(a.time));
+    queryMatches(showName(type === 'tutor' ? 'tutors' : 'students',item.person),item.status)).sort((a,b) => (canEdit() ? newestCorrection(a,b) : 0) || byNewest(a,b) || b.time.localeCompare(a.time));
   const headers = tabs;
   const dateInput = `<input type="date" class="select-button" aria-label="Tanggal absensi" data-control="date" value="${state.dateOnly ? state.date : ''}">`;
   const filter = (canEdit() ? searchBox('Cari nama…') : '') + (canEdit() ? dropdown('filter','Status kehadiran',[['','Semua status'],...attendanceStatuses,...(type === 'student' ? [RESCHEDULED] : [])],state.filter) : '');
@@ -252,11 +246,15 @@ function billingInvoices(scope,period) {
 }
 function billingHistory(scope,period) {
   const items = scope.flatMap(invoice => invoice.payments.map((payment,index) => ({...payment,invoice,index})))
-    .filter(item => queryMatches(studentRecord(item.invoice),item.method,item.note)).sort(byNewest);
-  return toolbar(searchBox('Cari siswa atau metode…'),period)+dataRows(items,['Siswa','Tanggal bayar','Nominal','Metode','Referensi','Bukti'],(item,i) => [
-    personCell(studentRecord(item.invoice),monthLabel(item.invoice.period),i),formatDate(item.date),rupiah(item.amount),clean(item.method),clean(item.note || '—'),
-    button('Lihat bukti','receipt-text','receipt-detail','small',receiptAttributes(item.invoice.id,item.index)),
-  ]);
+    .filter(item => (!state.filter || item.method === state.filter) && queryMatches(studentRecord(item.invoice),item.method,item.admin))
+    .sort((a,b) => byNewest(a,b) || (b.time ?? '').localeCompare(a.time ?? ''));
+  const method = dropdown('filter','Metode pembayaran',[['','Semua metode'],...paymentMethods],state.filter);
+  return toolbar(searchBox('Cari siswa atau admin…'),method+period)+dataRows(items,
+    ['Detail','Nama Siswa','Program','Pembayaran','Nominal','Nama Admin','Waktu Pembayaran'],(item,i) => [
+      button('Lihat detail','receipt-text','receipt-detail','small',receiptAttributes(item.invoice.id,item.index)),
+      personCell(studentRecord(item.invoice),monthLabel(item.invoice.period),i),clean(paymentProgram(item.invoice,item)),clean(item.method),
+      rupiah(item.amount),clean(item.admin || '—'),clean(paymentWhen(item)),
+    ]);
 }
 function seniorOn(tutor,date) {
   const anniversary = dateAt(tutor.started);

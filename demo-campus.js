@@ -185,20 +185,6 @@ function addCampusInvoices(data,members,period) {
 function updateDemoTutorSchedules(data) {
   if (data.demoTutorSchedulesUpdated) return false;
   const today = localToday();
-  // Older demo data put Alya in two regular programs at once. Keep the established math plan.
-  const english = data.classes?.find(group => group.name === 'Bahasa Inggris SMP' &&
-    group.tutor === 't2' && group.pattern?.length === 2 && group.pattern.every(slot =>
-      [1,4].includes(slot.day) && slot.start === '14:00' && slot.room === 'Ruang B'));
-  const math = data.classes?.find(group => group.name === 'Matematika SMP A' && group.students.includes('s1') && group.pattern?.length === 2);
-  if (english && math && english.students.includes('s1')) {
-    english.students = english.students.filter(student => student !== 's1');
-    for (const session of classSessions(english)) {
-      if (!isEditableClassSession(session)) continue;
-      session.students = sessionRoster(session).filter(student => student !== 's1');
-      session.student = session.students[0] ?? '';
-    }
-  }
-
   syncWeeklySchedules();
 
   const rhythm = [
