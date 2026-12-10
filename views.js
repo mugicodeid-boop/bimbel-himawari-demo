@@ -43,8 +43,7 @@ function personalClassAction(session,type) {
     gate && roomNow(session) < gate.opened ? 'QR dibuka '+windowLabel(gate.opened) : 'Lihat status pertemuan';
   return `<p class="class-checkin-status">${icon(entry && wasPresent(entry) ? 'circle-check' : 'clock')} ${clean(status)}</p>
     <div class="actions start">${button(type === 'tutor' ? 'Lihat anggota' : 'Lihat detail kelas',type === 'tutor' ? 'users-round' : 'calendar-days',
-      type === 'tutor' ? 'class-members' : 'session-detail','focus-button',`data-key="${clean(session.id)}"`)}
-      ${gate && roomNow(session) < gate.opened ? button('Coba absensi demo','clock','personal-preview','focus-button') : ''}</div>`;
+      type === 'tutor' ? 'class-members' : 'session-detail','focus-button',`data-key="${clean(session.id)}"`)}</div>`;
 }
 function studentDashboard() {
   const today = localToday();
@@ -99,14 +98,13 @@ function students() {
   const group = classById(state.studentClass);
   const pending = pendingProgramsByStudent();
   const items = db.students.filter(item => queryMatches(item.id,item.name,item.school,programsLabel(item),item.parent) &&
-    (!state.filter || item.status === state.filter) && (state.studentScope !== 'active' || item.status === 'Aktif') &&
+    (!state.filter || item.status === state.filter) &&
     (state.studentScope !== 'unplaced' || pending.has(item.id)) && (!state.studentLevel || studentFitsLevel(item,state.studentLevel)) &&
     (!state.studentProgram || programsFor(item).includes(state.studentProgram)) && (!group || group.students.includes(item.id)));
   return pageTitle('Data siswa','Kelola profil siswa, wali, program belajar dan penempatan kelas.',button('Tambah siswa','user-round-plus','student-form','primary')) +
     `<section class="panel animate" style="--order:1">
     <nav class="team-nav" aria-label="Daftar siswa">
       <a href="#students"${!state.studentScope ? ' aria-current="page"' : ''}>Semua siswa</a>
-      <a href="#students/active"${state.studentScope === 'active' ? ' aria-current="page"' : ''}>Siswa aktif</a>
       <a href="#students/unplaced"${state.studentScope === 'unplaced' ? ' aria-current="page"' : ''}>Perlu penempatan <span class="nav-count">${pending.size}</span></a>
     </nav>
     ${toolbar(searchBox('Cari nama atau nomor siswa…'),
@@ -115,7 +113,7 @@ function students() {
       dropdown('studentProgram','Program siswa',[['','Semua program'],...subjects],state.studentProgram)+
       dropdown('studentClass','Kelas siswa',[['','Semua kelas'],...(db.classes ?? []).map(item => [item.id,item.name])],state.studentClass))}
     ${dataRows(items,['Nama siswa','Jenjang','Program','Penempatan','Status','Aksi'],(item,i) => [personCell(item.name,item.school,i),clean(item.grade),clean(programsLabel(item)),item.status !== 'Aktif' ? '—' : pending.has(item.id) ? clean(pending.get(item.id).join(', '))+' belum ada kelas' : chip('Sudah ditempatkan','green'),
-      chip(item.status),openButton('Detail','student-detail',item.id)+(pending.has(item.id) ? openButton('Tempatkan','place-student',item.id) : '')])}
+      chip(item.status),openButton('Detail','student-detail',item.id)+(pending.has(item.id) ? button('Tempatkan','','place-student','small soft',`data-key="${clean(item.id)}"`) : '')])}
   </section>`;
 }
 const isOpenApplicant = item => ['Menunggu','Ditinjau'].includes(item.status);
@@ -123,14 +121,14 @@ function admissions() {
   const items = db.applicants.filter(item => queryMatches(item.name,programsLabel(item),item.parent) &&
     (!state.admissionAssignee || isOpenApplicant(item) && (state.admissionAssignee === 'unassigned' ? !item.assignedAdmin : item.assignedAdmin === state.admissionAssignee)) &&
     (!state.filter || item.status === state.filter || state.filter === 'pending' && ['Menunggu','Ditinjau'].includes(item.status)));
-  return pageTitle('Pendaftaran Siswa','Tinjau calon siswa, tetapkan sesi, dan aktifkan pendaftaran.',button('Pendaftaran baru','plus','applicant-form','primary')) + `<section class="panel animate" style="--order:1">
+  return pageTitle('Pendaftaran','Tinjau calon siswa, lalu aktifkan dan tempatkan ke kelas.',button('Tambah pendaftaran','plus','applicant-form','primary')) + `<section class="panel animate" style="--order:1">
     <nav class="team-nav" aria-label="Antrean pendaftaran">
       <a href="#admissions"${!state.admissionAssignee && !state.filter ? ' aria-current="page"' : ''}>Semua pendaftaran</a>
-      <a href="#admissions/pending"${state.filter === 'pending' ? ' aria-current="page"' : ''}>Perlu diproses</a>
+      <a href="#admissions/pending"${state.filter === 'pending' ? ' aria-current="page"' : ''}>Perlu diproses <span class="nav-count">${db.applicants.filter(isOpenApplicant).length}</span></a>
       <a href="#admissions/assigned/unassigned"${state.admissionAssignee === 'unassigned' ? ' aria-current="page"' : ''}>Belum ditugaskan</a>
       ${state.role === 'admin' ? `<a href="#admissions/assigned"${state.admissionAssignee === currentActor() ? ' aria-current="page"' : ''}>Tugas saya</a>` : ''}
     </nav>
-    ${toolbar(searchBox('Cari calon siswa…'),dropdown('filter','Status pendaftaran',[['','Semua status'],['pending','Menunggu tindak lanjut'],'Menunggu','Ditinjau','Disetujui','Ditolak'],state.filter))}
+    ${toolbar(searchBox('Cari calon siswa…'),dropdown('filter','Status pendaftaran',[['','Semua status'],'Menunggu','Ditinjau','Disetujui','Ditolak'],state.filter === 'pending' ? '' : state.filter))}
     ${dataRows(items,['Calon siswa','Program','Tanggal daftar','Admin','Status','Aksi'],(item,i) => [personCell(item.name,item.grade,i),clean(programsLabel(item)),
       formatDate(item.date),clean(pick('admins',item.assignedAdmin)?.name ?? 'Belum ditugaskan'),chip(item.status),openButton('Tinjau','applicant-detail',item.id)])}
   </section>`;
@@ -138,46 +136,50 @@ function admissions() {
 function tutors() {
   const employeeTab = state.tab === 'employees';
   const items = (employeeTab ? db.employees : db.tutors).filter(item => queryMatches(item.name,subjectsForTutor(item).join(' '),item.position) && (!state.filter || subjectsForTutor(item).includes(state.filter)));
-  const actions = button('Unduh Excel','download','staff-export') + button('Unduh PDF','file-text','staff-pdf') +
-    button(employeeTab ? 'Tambah karyawan' : 'Tambah tutor','plus',employeeTab ? 'employee-form' : 'tutor-form','primary');
-  const headers = employeeTab ? ['Nama karyawan','Posisi','Mulai bekerja','Status','Aksi'] : ['Nama tutor','Mata pelajaran','Mulai bekerja','Ketersediaan','Status','Aksi'];
-  return pageTitle('Tutor & Karyawan','Kelola profil pengajar, staf, dan ketersediaan kelas.',actions) + `<section class="panel animate" style="--order:1">
-    ${pills([['','Daftar tutor'],['employees','Data karyawan']],state.tab)}
-    ${toolbar(searchBox(employeeTab ? 'Cari karyawan…' : 'Cari tutor…'),employeeTab ? '' : dropdown('filter','Filter mata pelajaran',[['','Semua mata pelajaran'],...subjects],state.filter))}
+  const actions = exportMenu('staff-export','staff-pdf') +
+    button(employeeTab ? 'Tambah karyawan' : 'Tambah pengajar','plus',employeeTab ? 'employee-form' : 'tutor-form','primary');
+  const headers = employeeTab ? ['Nama karyawan','Posisi','Mulai bekerja','Status','Aksi'] : ['Nama pengajar','Mata pelajaran','Mulai bekerja','Ketersediaan','Status','Aksi'];
+  return pageTitle('Pengajar & staf','Kelola profil pengajar, staf, dan ketersediaan mengajar.',actions) + `<section class="panel animate" style="--order:1">
+    ${pills([['','Pengajar'],['employees','Karyawan']],state.tab)}
+    ${toolbar(searchBox(employeeTab ? 'Cari karyawan…' : 'Cari pengajar…'),employeeTab ? '' : dropdown('filter','Filter mata pelajaran',[['','Semua mata pelajaran'],...subjects],state.filter))}
     ${dataRows(items,headers,(item,i) => [
       personCell(item.name,employeeTab ? '' : item.position,i),clean(employeeTab ? item.position : subjectsForTutor(item).join(' · ')),formatDate(item.started),
       ...(employeeTab ? [] : [clean(item.availability)]),chip(item.status),
-      openButton('Detail',employeeTab ? 'employee-detail' : 'tutor-detail',item.id)+openButton('Edit',employeeTab ? 'employee-form' : 'tutor-form',item.id),
+      openButton('Detail',employeeTab ? 'employee-detail' : 'tutor-detail',item.id),
     ])}
   </section>`;
 }
+const scheduleChangeTypes = [['move','Pindah sesi siswa'],['change','Jadwal pertemuan diubah'],['cover','Pengajar pengganti'],['extra','Extra jam']];
+function scheduleChanges() {
+  const title = key => db.sessions.find(item => item.id === key)?.title ?? 'Sesi kelas';
+  const records = [
+    ...db.moves.map(item => ({type:'move',date:item.date,who:showName('students',item.student),detail:item.before+' → '+item.after+(item.minutes ? ' · extra '+item.minutes+' menit' : ''),reason:item.reason,by:item.approvedBy})),
+    ...db.changes.map(item => ({type:'change',date:item.date,who:title(item.session),detail:item.before+' → '+item.after,reason:item.reason,by:item.admin})),
+    ...db.covers.map(item => ({type:'cover',date:item.date,who:title(item.session),detail:showName('tutors',item.tutor)+' → '+showName('tutors',item.substitute),reason:item.reason,by:item.admin})),
+    ...db.extras.map(item => ({type:'extra',date:item.date,who:studentRecord(item)+' · '+showName('tutors',item.tutor),detail:item.minutes+' menit · '+rupiah(item.bill),reason:item.reason,by:item.approver})),
+  ].filter(item => (!state.filter || item.type === state.filter) && queryMatches(item.who,item.detail,item.reason)).sort(byNewest);
+  const labels = Object.fromEntries(scheduleChangeTypes);
+  const colors = {move:'blue',change:'violet',cover:'green',extra:'amber'};
+  return toolbar(searchBox('Cari siswa, kelas, atau alasan…'),dropdown('filter','Jenis perubahan',[['','Semua jenis'],...scheduleChangeTypes],state.filter))+
+    dataRows(records,['Tanggal','Jenis','Siswa / kelas','Perubahan','Alasan','Dicatat oleh'],
+      item => [formatDate(item.date),chip(labels[item.type],colors[item.type]),clean(item.who),clean(item.detail),clean(item.reason || '—'),clean(item.by || '—')]);
+}
+const calendarViewSwitch = () => `<div class="segmented" role="group" aria-label="Tampilan kalender">${[['','Minggu'],['daily','Hari']].map(([key,label]) =>
+  `<button type="button" data-action="tab" data-key="${key}" aria-pressed="${state.tab === key}">${label}</button>`).join('')}</div>`;
 function schedule() {
   const teammate = state.teamTutor;
-  const tabs = [['','Mingguan'],['daily','Harian']];
-  if (canEdit()) tabs.push(['workload','Beban mingguan'],['changes','Reschedule'],['covers','Pengajar pengganti'],['extras','Extra jam']);
-  const histories = teammate ? '' : pills(tabs,state.tab);
-  let rows;
-  if (state.tab === 'workload' && canEdit()) {
-    rows = weeklyWorkload();
-  } else if (state.tab === 'changes') {
-    const histories = [
-      ...db.moves.map(item => ({...item,label:showName('students',item.student),extra:item.minutes+' menit',staff:item.approvedBy})),
-      ...db.changes.map(item => ({...item,label:db.sessions.find(s => s.id === item.session)?.title ?? 'Sesi kelas',extra:'—',staff:item.admin})),
-    ].sort(byNewest);
-    rows = dataRows(histories,['Siswa / kelas','Jadwal awal','Jadwal pengganti','Extra terjadwal','Alasan','Diproses oleh'],
-      item => [clean(item.label),clean(item.before),clean(item.after),clean(item.extra),clean(item.reason),clean(item.staff)]);
-  } else if (state.tab === 'covers') {
-    rows = dataRows(db.covers.slice().sort(byNewest),['Tanggal','Tutor utama','Pengganti','Sesi','Alasan'],item => [formatDate(item.date),clean(showName('tutors',item.tutor)),clean(showName('tutors',item.substitute)),clean(db.sessions.find(s => s.id === item.session)?.title || '—'),clean(item.reason)]);
-  } else if (state.tab === 'extras') {
-    rows = dataRows(db.extras.filter(isInPeriod).slice().sort(byNewest),['Tanggal','Siswa','Tutor','Extra jam','Biaya siswa','Alasan','Disetujui'],item => [formatDate(item.date),clean(studentRecord(item)),clean(showName('tutors',item.tutor)),item.minutes+' menit',rupiah(item.bill),clean(item.reason),clean(item.approver)]);
-  } else {
-    rows = state.tab === 'daily' && !teammate ? agendaPanel() : weeklyAgenda();
-  }
-  const create = state.tab === 'extras' ? button('Catat extra jam','plus','extra-select','primary') : state.tab === 'covers' ? button('Tunjuk pengganti','plus','cover-select','primary') : state.tab === 'changes' ? button('Ubah jadwal pertemuan','calendar-clock','move-select')+button('Pindah sesi siswa','repeat-2','move-student-form','primary') : button('Tambah pertemuan','plus','session-form','soft')+button('Jadwalkan kelas','calendar-plus','schedule-class','primary');
-  const heading = canEdit() && !teammate ? pageTitle('Jadwal kelas','Lihat agenda, pembagian pengajar dan ruang, serta perubahan jadwal.',create) :
-    teammate ? pageTitle('Jadwal Tim',clean(showName('tutors',teammate)),workspaceLink('Kembali ke tim','class-team/pengajar','arrow-left')) :
-    pageTitle(state.role === 'tutor' ? 'Jadwal Mengajar' : 'Jadwal Saya',state.role === 'tutor' ? 'Kalender pertemuan yang ditugaskan ke akunmu.' : 'Kalender kelas yang kamu ikuti.');
-  return heading+`<section class="panel animate" style="--order:1">${histories}${state.tab === 'extras' ? toolbar('',periodControl(db.extras)) : ''}${rows}</section>`;
+  const manage = canEdit() && !teammate;
+  const calendar = !['workload','changes'].includes(state.tab) || !manage;
+  const tabs = manage ? pills([['','Kalender'],['workload','Beban pengajar & ruang'],['changes','Riwayat perubahan']],calendar ? '' : state.tab) : '';
+  const rows = !calendar ? state.tab === 'workload' ? weeklyWorkload() : scheduleChanges() :
+    state.tab === 'daily' && !teammate ? agendaPanel() : weeklyAgenda();
+  const create = state.tab === 'changes' ? button('Catat perubahan','plus','change-menu','primary') : state.tab === 'workload' ? '' :
+    button('Tambah satu pertemuan','plus','session-form')+button('Atur jadwal mingguan','calendar-plus','schedule-class','primary');
+  const heading = manage ? pageTitle('Jadwal','Kalender pertemuan, pembagian pengajar dan ruang, serta riwayat perubahan.',create) :
+    teammate ? pageTitle('Jadwal '+clean(showName('tutors',teammate)),'Kalender mengajar per minggu.',
+      workspaceLink(canEdit() ? 'Kembali ke beban pengajar' : 'Kembali ke tim',canEdit() ? 'schedule/beban' : 'class-team/pengajar','arrow-left')) :
+    pageTitle(state.role === 'tutor' ? 'Jadwal mengajar' : 'Jadwal saya',state.role === 'tutor' ? 'Kalender pertemuan yang ditugaskan ke akunmu.' : 'Kalender kelas yang kamu ikuti.');
+  return heading+`<section class="panel animate" style="--order:1">${tabs}${rows}</section>`;
 }
 
 function attendance() {
@@ -193,8 +195,8 @@ function attendance() {
   const dateInput = `<input type="date" class="select-button" aria-label="Tanggal absensi" data-control="date" value="${state.dateOnly ? state.date : ''}">`;
   const filter = (canEdit() ? searchBox('Cari nama…') : '') + (canEdit() ? dropdown('filter','Status kehadiran',[['','Semua status'],...attendanceStatuses,...(type === 'student' ? [RESCHEDULED] : [])],state.filter) : '');
   const period = periodControl(scopedAttendance()) + dateInput + (state.dateOnly ? button('Semua tanggal','','clear-date','small') : '');
-  const side = canEdit() ? type === 'student' ? roomAttendanceOverview() : tutorAttendanceSummary() : personalQrPanel();
-  return pageTitle(canEdit() ? 'Absensi' : 'Absensi Saya',type === 'tutor' ? 'Kehadiran pengajar tercatat dari QR per sesi.' : 'Kehadiran siswa tercatat dari QR per sesi.') + `<div class="split ${canEdit() ? '' : 'self-attendance'}">${canEdit() ? '' : side}<section class="panel animate attendance-history" style="--order:1">${!canEdit() ? panelHead('Riwayat kehadiran') : headers}${toolbar(filter,period)}
+  const side = canEdit() ? type === 'student' ? '' : tutorAttendanceSummary() : personalQrPanel();
+  return pageTitle(canEdit() ? 'Absensi' : 'Absensi Saya',type === 'tutor' ? 'Kehadiran pengajar tercatat dari QR per sesi.' : 'Kehadiran siswa tercatat dari QR per sesi.') + `<div class="${canEdit() && !side ? '' : 'split'} ${canEdit() ? '' : 'self-attendance'}">${canEdit() ? '' : side}<section class="panel animate attendance-history" style="--order:1">${!canEdit() ? panelHead('Riwayat kehadiran') : headers}${toolbar(filter,period)}
     ${dataRows(rows,['Nama','Tanggal','Jam','Status','Sumber',...(canEdit() ? ['Aksi'] : [])],(item,i) => [personCell(showName(type === 'tutor' ? 'tutors' : 'students',item.person),db.sessions.find(s => s.id === item.session)?.title ?? (type === 'tutor' ? 'Kehadiran harian' : ''),i),formatDate(item.date),clean(item.time),chip(item.status),clean(item.source)+(item.corrections.length ? ' · Dikoreksi' : ''),...(canEdit() ? [item.status === RESCHEDULED ? '—' : openButton('Koreksi','attendance-correction',item.id)] : [])])}
   </section>${canEdit() ? side : ''}</div>`;
 }
@@ -205,7 +207,7 @@ function tutorAttendanceSummary() {
   return `<section class="panel animate" style="--order:2">${panelHead('Ringkasan Harian Pengajar',formatDate(target))}<div class="panel-body">${tutorIds.length ? definition(tutorIds.map(key => {
     const entry = daily.get(key);
     return [showName('tutors',key),wasPresent(entry) ? entry.time+' WIB' : entry?.status ?? 'Belum scan'];
-  })) : empty('Belum ada jadwal','Tidak ada tutor terjadwal.')}</div></section>`;
+  })) : empty('Belum ada jadwal','Tidak ada pengajar terjadwal.')}</div></section>`;
 }
 const pointsBalance = key => db.points.filter(item => item.student === key).reduce((total,item) => total+item.amount,0);
 function points() {
@@ -225,7 +227,7 @@ function billing() {
   const period = periodControl(db.invoices);
   const rows = history ? billingHistory(scope,period) : billingInvoices(scope,period);
   return pageTitle('Pembayaran','Terbitkan tagihan per periode dan catat pembayaran yang diterima.',
-    button('Tagihan satu siswa','user-round','invoice-form')+button('Buat tagihan massal','plus','invoice-bulk-form','primary'))+(isOwner() ? `<div class="metrics">
+    button('Tagihan satu siswa','user-round','invoice-form')+button('Buat tagihan','plus','invoice-bulk-form','primary'))+(isOwner() ? `<div class="metrics">
     ${metric('Total tagihan',compactMoney(total),'receipt','',chip(scope.length + ' tagihan','blue'),1,rupiah(total))}
     ${metric('Pembayaran diterima',compactMoney(paid),'wallet','t-green',total ? chip(ratio + '% tertagih','green') : '',2,rupiah(paid))}
     ${metric('Sisa tagihan',compactMoney(total-paid),'hourglass','t-amber',null,3,rupiah(total-paid))}
@@ -237,12 +239,12 @@ function billingInvoices(scope,period) {
   const historical = state.filter === 'overdue-asof';
   const paidAt = item => historical ? item.payments.filter(payment => payment.date <= monthEnd).reduce((sum,payment) => sum+payment.amount,0) : moneyPaid(item);
   const items = scope.filter(item => queryMatches(studentRecord(item),billingKindLabel(item),invoiceStatus(item)) &&
-    (historical ? item.due < monthEnd && paidAt(item) < item.total :
-      !state.filter || invoiceStatus(item) === state.filter || state.filter === 'unsettled' && item.due < localToday() && moneyPaid(item) < item.total));
-  const controls = period+dropdown('filter','Filter tagihan',[['','Semua status'],['unsettled','Lewat jatuh tempo'],...(isOwner() ? [['overdue-asof','Tunggakan akhir periode']] : []),'Lunas','Sebagian','Terlambat','Belum dibayar'],state.filter);
-  return toolbar(searchBox('Cari nama siswa…'),controls)+dataRows(items,['Siswa','Jatuh tempo','Tagihan','Terbayar','Status','Aksi'],(item,i) =>
-    [personCell(studentRecord(item),billingKindLabel(item),i),formatDate(item.due),rupiah(item.total),rupiah(paidAt(item)),chip(historical ? 'Terlambat' : invoiceStatus(item)),
-      openButton('Detail','invoice-detail',item.id)+(!historical && moneyPaid(item) < item.total ? openButton('Catat bayar','pay-form',item.id) : '')]);
+    (historical ? item.due < monthEnd && paidAt(item) < item.total : !state.filter || invoiceStatus(item) === state.filter));
+  const controls = period+dropdown('filter','Status tagihan',[['','Semua status'],...invoiceStatuses],historical ? '' : state.filter);
+  const note = historical ? `<div class="panel-note">${icon('info')}<span>Menampilkan tagihan yang masih tertunggak per akhir ${monthLabel(state.period)}.</span>${linkButton('Lihat semua tagihan','billing/'+state.period)}</div>` : '';
+  return toolbar(searchBox('Cari nama siswa…'),controls)+note+dataRows(items,['Siswa','Jatuh tempo','Tagihan','Terbayar','Status','Aksi'],(item,i) =>
+    [personCell(studentRecord(item),billingKindLabel(item),i),formatDate(item.due),rupiah(item.total),rupiah(paidAt(item)),chip(historical ? OVERDUE : invoiceStatus(item)),
+      openButton('Detail','invoice-detail',item.id)+(!historical && moneyPaid(item) < item.total ? button('Catat bayar','','pay-form','small soft',`data-key="${clean(item.id)}"`) : '')]);
 }
 function billingHistory(scope,period) {
   const items = scope.flatMap(invoice => invoice.payments.map((payment,index) => ({...payment,invoice,index})))
@@ -284,13 +286,13 @@ function tutorPayroll(period) {
 function payroll() {
   const items = tutorPayroll(state.period);
   const final = db.payroll[state.period];
-  return pageTitle('Penggajian Tutor','Fee mengikuti shift Siang atau Malam. Minimum pengajar 8 sesi per bulan.',button('Atur tarif','sliders-horizontal','rates-form')+button('Ekspor Excel','download','payroll-export')+button('Unduh PDF','file-text','payroll-pdf')+(!final ? button('Finalisasi','lock-keyhole','payroll-final','primary') : ''))+`<div class="metrics">
+  return pageTitle('Penggajian','Fee mengikuti shift Siang atau Malam. Minimum pengajar 8 sesi per bulan.',button('Atur tarif','sliders-horizontal','rates-form')+exportMenu('payroll-export','payroll-pdf')+(!final ? button('Finalisasi','lock-keyhole','payroll-final','primary') : ''))+`<div class="metrics">
     ${metric('Total fee',compactMoney(items.reduce((total,item) => total+item.total,0)),'banknote','t-green','',1)}
-    ${metric('Tutor dihitung',items.length,'graduation-cap','t-violet','',2)}
+    ${metric('Pengajar dihitung',items.length,'graduation-cap','t-violet','',2)}
     ${metric('Sesi tercatat',items.reduce((total,item) => total+item.day+item.night,0),'calendar-check','',null,3)}
     ${metric('Extra jam',items.reduce((total,item) => total+item.extra,0)+' menit','timer','t-amber',null,4)}
     </div><section class="panel animate" style="--order:4">${toolbar(chip(final ? 'Final' : 'Draf')+(final?.review?.length ? chip(final.review.length+' koreksi perlu direkonsiliasi','amber') : ''),periodControl(db.sessions))}
-    ${dataRows(items,['Tutor','Masa kerja akhir bulan','Minimum bulanan','Sesi siang','Sesi malam','Extra jam','Total fee'],(item,i) => [personCell(item.name,item.subject,i),item.senior ? '> 2 tahun' : '≤ 2 tahun',chip(item.day+item.night+' / '+TUTOR_MONTH_TARGET,item.day+item.night < TUTOR_MONTH_TARGET ? 'amber' : 'green'),item.day,item.night,item.extra+' menit',rupiah(item.total)])}</section>`;
+    ${dataRows(items,['Pengajar','Masa kerja akhir bulan','Minimum bulanan','Sesi siang','Sesi malam','Extra jam','Total fee'],(item,i) => [personCell(item.name,item.subject,i),item.senior ? '> 2 tahun' : '≤ 2 tahun',chip(item.day+item.night+' / '+TUTOR_MONTH_TARGET,item.day+item.night < TUTOR_MONTH_TARGET ? 'amber' : 'green'),item.day,item.night,item.extra+' menit',rupiah(item.total)])}</section>`;
 }
 function getReport() {
   if (state.page === 'parent-reports' && canEdit()) {
@@ -313,11 +315,11 @@ function getReport() {
   const rows = [
     ['Siswa','Siswa aktif akhir periode',analytics.students.length],['Siswa','Siswa baru',analytics.newStudents],['Siswa','Siswa nonaktif bulan ini',analytics.inactive],
     ...attendanceStatuses.map(status => ['Absensi siswa',status,studentCounts[status]]),
-    ...attendanceStatuses.map(status => ['Absensi harian tutor',status,tutorCounts[status]]),
+    ...attendanceStatuses.map(status => ['Absensi harian pengajar',status,tutorCounts[status]]),
     ['Keuangan','Total tagihan',rupiah(analytics.billed)],['Keuangan','Pembayaran diterima',rupiah(analytics.revenue)],
-    ['Keuangan','Sisa tagihan akhir periode',rupiah(analytics.balance)],['Keuangan','Fee tutor',rupiah(analytics.fee)],
+    ['Keuangan','Sisa tagihan akhir periode',rupiah(analytics.balance)],['Keuangan','Fee pengajar',rupiah(analytics.fee)],
     ['Jadwal','Sesi terjadwal',analytics.sessions],['Jadwal','Sesi terlaksana',analytics.confirmed],
-    ['Jadwal','Reschedule',analytics.changes],['Jadwal','Tutor pengganti',analytics.covers],['Jadwal','Extra jam',analytics.minutes+' menit'],
+    ['Jadwal','Reschedule',analytics.changes],['Jadwal','Pengajar pengganti',analytics.covers],['Jadwal','Extra jam',analytics.minutes+' menit'],
   ];
   return {
     title:'Laporan Operasional Owner',
@@ -334,7 +336,7 @@ function reports() {
   const symbols = ['users-round','user-round-plus','wallet','hourglass','clipboard-list'];
   const periods = periodControl(analyticsRecords());
   const chooser = parent ? dropdown('reportStudent','Pilih siswa',db.students.map(item => [item.id,item.name]),state.reportStudent) : '';
-  return pageTitle(parent ? 'Laporan Orang Tua' : 'Laporan Bulanan',parent ? 'Pilih siswa dan periode kehadiran untuk dibagikan ke wali.' : 'Tinjau rekap keuangan, kehadiran, dan operasional per bulan.',button('Ekspor Excel','download','report-export')+button('Unduh PDF','file-text','report-pdf','primary'))+`<div class="metrics report-metrics">
+  return pageTitle(parent ? 'Laporan Orang Tua' : 'Laporan Bulanan',parent ? 'Pilih siswa dan periode kehadiran untuk dibagikan ke wali.' : 'Tinjau rekap keuangan, kehadiran, dan operasional per bulan.',exportMenu('report-export','report-pdf'))+`<div class="metrics report-metrics">
     ${report.summary.map(([label,value],i) => metric(label,value,symbols[i],['','t-violet','t-green','t-amber','t-sky'][i],null,i+1)).join('')}
     </div><section class="panel animate" style="--order:4">
     ${toolbar(`<strong class="toolbar-title">${clean(report.title)}</strong>`,chooser+periods)}
@@ -376,8 +378,8 @@ function unavailableAccount() {
     </div></section>`;
 }
 function backup() {
-  return pageTitle('Backup Data','Unduh salinan data demo atau pulihkan dari berkas cadangan.') + `<div class="split">
-    <section class="panel animate" style="--order:1">${panelHead('Cadangan Sistem','Berkas JSON menyimpan data demo di browser ini.')}
+  return pageTitle('Cadangan data','Unduh salinan data demo atau pulihkan dari berkas cadangan.') + `<div class="split">
+    <section class="panel animate" style="--order:1">${panelHead('Cadangan data','Berkas JSON menyimpan data demo di browser ini.')}
     <div class="panel-body stack"><p>Cadangan memuat data siswa, tutor, jadwal, kehadiran, pembayaran, dan riwayat administrasi.</p><div class="actions start">${button('Unduh backup','download','backup-export','primary')}${button('Pulihkan backup','upload','backup-form')}</div></div></section>
     <section class="panel animate" style="--order:2">${panelHead('Data Demo','Kembalikan isi dashboard ke data awal.')}<div class="panel-body">${button('Reset data demo','rotate-ccw','reset-dialog','danger')}</div></section></div>`;
 }

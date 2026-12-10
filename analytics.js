@@ -118,7 +118,7 @@ function financeAnalytics(periods,month) {
     const value = mark*step;
     return value ? new Intl.NumberFormat('id-ID').format(value/unit)+(unit === 1e6 ? ' jt' : ' rb') : '0';
   });
-  const legend = [['Tagihan','billed'],['Pembayaran diterima','revenue'],['Fee tutor','fee']];
+  const legend = [['Tagihan','billed'],['Pembayaran diterima','revenue'],['Fee pengajar','fee']];
   const feeTag = chip(month.finalFee ? 'Fee final' : 'Estimasi fee',month.finalFee ? 'green' : 'blue');
   return `<section class="panel analytics-panel animate" style="--order:5">
     ${panelHead('Tren Keuangan','Klik bulan pada grafik untuk melihat rinciannya.',linkButton('Pembayaran','billing/'+state.period))}
@@ -135,7 +135,7 @@ function financeAnalytics(periods,month) {
         </button>`;
       }).join('')}</div>
     </div>
-    <div class="analytics-totals"><div><small>Fee tutor</small><strong>${compactMoney(month.fee)}</strong>${feeTag}</div><div><small>Pemasukan setelah fee</small><strong>${signedCompact(month.revenue-month.fee)}</strong></div></div>
+    <div class="analytics-totals"><div><small>Fee pengajar</small><strong>${compactMoney(month.fee)}</strong>${feeTag}</div><div><small>Pemasukan setelah fee</small><strong>${signedCompact(month.revenue-month.fee)}</strong></div></div>
   </section>`;
 }
 function attendanceAnalytics(month) {
@@ -176,7 +176,7 @@ function studentAnalytics(month) {
 function operationsAnalytics(month) {
   const cells = [
     ['Sesi terjadwal',month.sessions,'calendar-days',''],['Sesi terlaksana',month.confirmed,'calendar-check','t-green'],
-    ['Reschedule',month.changes,'calendar-clock','t-violet'],['Tutor pengganti',month.covers,'repeat-2','t-sky'],
+    ['Reschedule',month.changes,'calendar-clock','t-violet'],['Pengajar pengganti',month.covers,'repeat-2','t-sky'],
     ['Extra jam',month.minutes+' mnt','timer','t-amber'],['Pendaftaran tertunda',month.pending,'user-round-plus',''],
   ];
   return `<section class="panel analytics-panel animate" style="--order:7">

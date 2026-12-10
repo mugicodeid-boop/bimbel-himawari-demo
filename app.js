@@ -1,31 +1,30 @@
 const menuItems = [
-  ['dashboard','Dashboard','layout-dashboard'],['operations','Operasional','workflow'],
-  ['workflows','Alur Kerja','route'],['teaching','Rekap Mengajar','calendar-check'],['class-team','Kelas & Tim','users-round'],
+  ['dashboard','Dashboard','layout-dashboard'],['teaching','Rekap Mengajar','calendar-check'],['class-team','Kelas & Tim','users-round'],
   ['classes','Kelas','panels-top-left'],['schedule','Jadwal Kelas','calendar-days'],['attendance','Absensi','scan-line'],
   ['students','Data Siswa','users-round'],['admissions','Pendaftaran','user-round-plus'],['points','Poin Siswa','star'],
   ['parent-reports','Laporan Orang Tua','file-text'],['billing','Pembayaran','wallet'],['my-billing','Tagihan Saya','wallet'],['payroll','Penggajian','banknote'],
-  ['reports','Laporan','chart-no-axes-combined'],['settings','Pengaturan','settings-2'],['tutors','Pengajar & Karyawan','graduation-cap'],
+  ['reports','Laporan','chart-no-axes-combined'],['settings','Pengaturan','shield-check'],['tutors','Pengajar & Karyawan','graduation-cap'],
   ['backup','Backup Data','database-backup'],['access','Akses Demo','shield'],
 ];
 const pageCatalog = Object.fromEntries(menuItems.map(([key,label,symbol]) => [key,{label,symbol}]));
-const classPages = ['schedule','classes','class-team'];
-const studentPages = ['admissions','students','points','parent-reports'];
-const financePages = ['billing','payroll'];
-const settingsPages = ['settings','tutors','backup'];
-const operationalPages = [...classPages,'attendance',...studentPages];
-const adminPages = ['dashboard',...operationalPages,'billing'];
+const academicNav = ['Akademik',[['schedule','Jadwal'],['classes','Kelas'],['attendance','Absensi']]];
+const studentNav = ['Siswa',[['admissions','Pendaftaran'],['students','Data siswa'],['points','Poin'],['parent-reports','Laporan orang tua']]];
+const adminPages = ['dashboard','schedule','classes','attendance','admissions','students','points','parent-reports','billing'];
 const roles = {
   owner:{label:'Owner',title:'Pemilik bimbel',name:'Owner Himawari',avatar:'OH',icon:'crown',description:'Analitik, keputusan, dan akses Admin',
-    pages:[...adminPages,'operations','payroll','reports',...settingsPages],
-    nav:[['dashboard','Ringkasan'],['operations','Operasional',operationalPages],['billing','Keuangan',financePages],['reports'],['settings','Pengaturan',settingsPages]]},
+    pages:[...adminPages,'payroll','reports','tutors','settings','backup'],
+    nav:[['',[['dashboard','Ringkasan']]],academicNav,studentNav,
+      ['Keuangan',[['billing','Pembayaran'],['payroll','Penggajian'],['reports','Laporan bulanan']]],
+      ['Pengaturan',[['tutors','Pengajar & staf'],['settings','Akses admin'],['backup','Cadangan data']]]]},
   admin:{label:'Admin',title:'Administrator',icon:'shield-check',description:'Jadwal, siswa, absensi, dan tagihan',pages:adminPages,
-    nav:[['dashboard','Beranda kerja'],['schedule','Kelas & jadwal',classPages],['attendance'],['students','Siswa',studentPages],['billing']]},
+    nav:[['',[['dashboard','Beranda']]],academicNav,studentNav,['Keuangan',[['billing','Pembayaran']]]]},
   tutor:{label:'Pengajar',title:'Pengajar',icon:'graduation-cap',description:'Jadwal mengajar dan QR pribadi',pages:['dashboard','schedule','class-team','attendance','teaching'],
-    nav:[['dashboard','Hari ini'],['schedule','Jadwal mengajar'],['class-team','Kelas & tim'],['attendance','Absensi saya'],['teaching','Rekap mengajar']]},
+    nav:[['',[['dashboard','Hari ini'],['schedule','Jadwal mengajar'],['class-team','Kelas & tim'],['attendance','Absensi saya'],['teaching','Rekap mengajar']]]]},
   student:{label:'Siswa',title:'Peserta bimbel',icon:'book-open',description:'Jadwal belajar, QR, poin, dan tagihan',pages:['dashboard','schedule','attendance','points','my-billing'],
-    nav:[['dashboard','Hari ini'],['schedule','Jadwal saya'],['attendance','Absensi saya'],['my-billing','Tagihan saya'],['points','Poin saya']]},
-  guest:{label:'Akses Demo',title:'Akun tidak aktif',name:'Tamu',avatar:'T',pages:['access'],nav:[['access']]},
+    nav:[['',[['dashboard','Hari ini'],['schedule','Jadwal saya'],['attendance','Absensi saya'],['my-billing','Tagihan saya'],['points','Poin saya']]]]},
+  guest:{label:'Akses Demo',title:'Akun tidak aktif',name:'Tamu',avatar:'T',pages:['access'],nav:[['',[['access']]]]},
 };
+const navItems = role => roles[role].nav.flatMap(([,items]) => items);
 const demoRoles = ['owner','admin','tutor','student'];
 const DB_KEY = 'himawari-demo-v1';
 const DEMO_ROLE_KEY = 'himawari-demo-role';
@@ -57,7 +56,9 @@ const addDays = (date, count) => {
 const rupiah = number => 'Rp' + new Intl.NumberFormat('id-ID').format(number);
 const compactMoney = number => number < 1e6 ? rupiah(number) : 'Rp' + new Intl.NumberFormat('id-ID',{maximumFractionDigits:2}).format(number / 1e6) + ' jt';
 const moneyPaid = invoice => invoice.payments.reduce((total, payment) => total + payment.amount, 0);
-const invoiceStatus = invoice => moneyPaid(invoice) >= invoice.total ? 'Lunas' : moneyPaid(invoice) > 0 ? 'Sebagian' : invoice.due < localToday() ? 'Terlambat' : 'Belum dibayar';
+const OVERDUE = 'Lewat jatuh tempo';
+const invoiceStatuses = ['Lunas','Belum dibayar',OVERDUE];
+const invoiceStatus = invoice => moneyPaid(invoice) >= invoice.total ? 'Lunas' : invoice.due < localToday() ? OVERDUE : 'Belum dibayar';
 const percent = (a, b) => b ? Math.round(a * 100 / b) : 0;
 const showName = (category, key) => db[category].find(person => person.id === key)?.name ?? '—';
 const displayTime = session => `${session.start}–${session.end}`;
@@ -72,7 +73,7 @@ const canEdit = () => isOwner() || state.role === 'admin' && Boolean(currentAdmi
 const accountLists = {admin:'admins',student:'students',tutor:'tutors'};
 const selectableDemoAccounts = ['admin','tutor','student'];
 const actorName = () => accountLists[state.role] ? showName(accountLists[state.role],currentActor()) : roles[state.role].name;
-const pageLabel = key => roles[state.role].nav.find(([page]) => page === key)?.[1] ?? pageCatalog[key].label;
+const pageLabel = key => navItems(state.role).find(([page]) => page === key)?.[1] ?? pageCatalog[key].label;
 const currentActor = () => {
   if (state.role === 'admin') return currentAdmin()?.id ?? '';
   const collection = accountLists[state.role];
@@ -173,8 +174,12 @@ function auditAndRender(message, symbol, ownerOnly = false) {
 const button = (label, symbol, action, cls = '', attrs = '') => `<button type="button" class="button ${cls}" data-action="${action}" ${attrs}>${symbol ? icon(symbol) : ''}<span>${label}</span></button>`;
 const openButton = (label, action, key) => button(label,'',action,'small',`data-key="${clean(key)}"`);
 const linkButton = (label, url) => `<a class="link-button" href="#${url}">${label} ${icon('arrow-right')}</a>`;
+const exportMenu = (excel, pdf) => `<details class="menu"><summary class="button">${icon('download')}<span>Unduh</span>${icon('chevron-down')}</summary>
+  <div class="menu-list"><button type="button" data-action="${excel}">${icon('sheet')} Excel (.xlsx)</button><button type="button" data-action="${pdf}">${icon('file-text')} PDF</button></div></details>`;
+const actionList = (title, items) => items.length ? `<section class="action-list"><h3 class="dialog-subheading">${title}</h3><div>${items.map(([symbol,label,action,key,tone = '']) =>
+  `<button type="button" class="action-row ${tone}" data-action="${action}" data-key="${clean(key ?? '')}">${icon(symbol)}<span>${label}</span></button>`).join('')}</div></section>` : '';
 const tile = (symbol, color = '') => `<span class="tile-icon ${color}">${icon(symbol)}</span>`;
-const badgeColors = {'Sakit':'amber','Dibatalkan':'red','Aktif':'green','Hadir':'green','Lunas':'green','Disetujui':'green','Final':'green','Menunggu':'blue','Izin':'blue','Ditinjau':'violet','Terlambat':'amber','Sebagian':'amber','Alpa':'red','Ditolak':'red','Belum dibayar':'red','Dijadwal ulang':'blue','Absensi dibuka':'green','Absensi ditutup':'','Terjadwal':'blue','Nonaktif':'','Draft':''};
+const badgeColors = {'Sakit':'amber','Dibatalkan':'red','Aktif':'green','Hadir':'green','Lunas':'green','Disetujui':'green','Final':'green','Menunggu':'blue','Izin':'blue','Ditinjau':'violet','Terlambat':'amber','Alpa':'red','Ditolak':'red','Belum dibayar':'amber','Lewat jatuh tempo':'red','Dijadwal ulang':'blue','Absensi dibuka':'green','Absensi ditutup':'','Terjadwal':'blue','Nonaktif':'','Draft':''};
 const chip = (label, color = badgeColors[label] || '', symbol = '') => `<span class="chip ${color}">${symbol ? icon(symbol) : ''}${clean(label)}</span>`;
 const empty = (title = 'Belum ada data', detail = 'Data akan tampil di sini setelah tersedia.') => `<div class="empty">${tile('inbox')}<strong>${clean(title)}</strong>${clean(detail)}</div>`;
 const personCell = (name, sub = '', i = 0) => `<div class="cell-person"><span class="profile-avatar v${i % 4}">${clean(initials(name))}</span><span><strong>${clean(name)}</strong>${sub ? `<small>${clean(sub)}</small>` : ''}</span></div>`;
@@ -238,8 +243,8 @@ function viewFromHash() {
     render(true);
     return;
   }
-  if (route === 'workflows') {
-    history.replaceState(null,'',isOwner() ? '#operations' : '#dashboard');
+  if (['workflows','operations'].includes(route) || route === 'class-team' && canEdit()) {
+    history.replaceState(null,'',route === 'class-team' ? '#schedule/beban' : '#dashboard');
     return viewFromHash();
   }
   if (route === 'attendance' && parameter === 'ruang') {
@@ -261,23 +266,23 @@ function viewFromHash() {
   const permitted = allowed.includes(route);
   const periodLink = permitted && ['attendance','billing','payroll','reports','parent-reports','teaching'].includes(page) && validMonth(parameter);
   const agendaLink = ['attendance','schedule'].includes(page) && validDate(parameter);
-  const tabLink = permitted && canEdit() && page === 'schedule' && ['changes','covers','extras'].includes(parameter) ? parameter :
+  const tabLink = permitted && canEdit() && page === 'schedule' && ['changes','covers','extras'].includes(parameter) ? 'changes' :
     permitted && page === 'schedule' && (parameter === 'hari-ini' || agendaLink && subview === 'room' && canEdit()) ? 'daily' :
     permitted && canEdit() && page === 'schedule' && parameter === 'beban' ? 'workload' :
-    permitted && page === 'workflows' && ['daily','monthly'].includes(parameter) ? parameter :
     permitted && page === 'class-team' && parameter === 'pengajar' ? 'team' : '';
   const teamTutor = permitted && page === 'schedule' && (canEdit() || state.role === 'tutor') && parameter === 'tim' &&
     db.tutors.some(tutor => tutor.id === subview && tutor.status === 'Aktif') ? subview : '';
   const operationalLink = permitted && (
-    page === 'students' && ['active','unplaced'].includes(parameter) ||
+    page === 'students' && parameter === 'unplaced' ||
     page === 'classes' && parameter === 'needs-schedule' ||
     page === 'admissions' && parameter === 'assigned' ||
     page === 'settings' && parameter === 'activity' ||
     page === 'schedule' && parameter === 'beban');
-  const filterLink = permitted && page === 'billing' && ['unsettled','overdue-asof'].includes(subview) ? subview :
-    permitted && page === 'admissions' && parameter === 'pending' ? 'pending' : '';
+  const filterLink = !permitted ? '' : page === 'billing' && subview === 'unsettled' ? OVERDUE : page === 'billing' && subview === 'overdue-asof' && isOwner() ? subview :
+    page === 'admissions' && parameter === 'pending' ? 'pending' : page === 'students' && parameter === 'active' ? 'Aktif' :
+    page === 'schedule' && canEdit() ? ({covers:'cover',extras:'extra'})[parameter] ?? '' : '';
   if (page !== state.page || teamTutor !== state.teamTutor || parameter === 'hari-ini' || periodLink || agendaLink || tabLink || filterLink ||
-    (['schedule','billing','admissions','workflows','class-team'].includes(page) && !parameter && (state.tab || state.filter)) ||
+    (['schedule','billing','admissions','students','class-team'].includes(page) && !parameter && (state.tab || state.filter)) ||
     (page === 'attendance' && !parameter) || operationalLink ||
     (!parameter && (state.studentScope || state.classScope || state.admissionAssignee || state.adminActivity || state.scheduleWorkload))) {
     const attendanceTab = page === 'attendance' && periodLink ? (subview === 'tutor' && canEdit() ? 'tutor' : 'student') : '';
@@ -305,10 +310,10 @@ function navigate(page) {
 }
 function refreshChrome() {
   const role = roles[state.role];
-  byId('nav').innerHTML = `<section class="nav-group">${role.nav.map(([key,label,children = []]) => {
-    const current = key === state.page ? ' aria-current="page"' : children.includes(state.page) ? ' aria-current="location"' : '';
-    return `<a class="nav-link" href="#${key}"${current}>${icon(pageCatalog[key].symbol)}<span>${label ?? pageLabel(key)}</span>${icon('chevron-right','nav-arrow')}</a>`;
-  }).join('')}</section>`;
+  byId('nav').innerHTML = role.nav.map(([heading,items]) => `<section class="nav-group">${heading ? `<h2>${heading}</h2>` : ''}${items.map(([key,label]) => {
+    const count = navCount(key);
+    return `<a class="nav-link" href="#${key}"${key === state.page ? ' aria-current="page"' : ''}>${icon(pageCatalog[key].symbol)}<span>${label ?? pageCatalog[key].label}</span>${count ? `<span class="nav-count">${count}</span>` : ''}</a>`;
+  }).join('')}</section>`).join('');
   byId('current-page').textContent = pageLabel(state.page);
   byId('profile-name').textContent = actorName();
   byId('profile-role').textContent = role.label;
@@ -318,20 +323,9 @@ function refreshChrome() {
   document.querySelector('.menu-toggle').setAttribute('aria-expanded',String(state.sidebar));
   refreshPopover();
 }
-const views = {dashboard,operations:operationalDashboard,workflows:workflowPage,teaching:teachingPage,'class-team':classTeamPage,classes:classLanding,students,admissions,tutors,schedule,attendance,points,billing,'my-billing':studentBillingPage,payroll,
+const navCount = key => key === 'admissions' && canEdit() ? db.applicants.filter(isOpenApplicant).length : 0;
+const views = {dashboard,teaching:teachingPage,'class-team':classTeamPage,classes:classLanding,students,admissions,tutors,schedule,attendance,points,billing,'my-billing':studentBillingPage,payroll,
   reports,'parent-reports':reports,settings:settingsPage,backup,access:unavailableAccount};
-function contextNavigation() {
-  if (!canEdit()) return '';
-  const groups = [[classPages,'Kelas dan jadwal'],[studentPages,'Siswa'],[financePages,'Keuangan'],[settingsPages,'Pengaturan']];
-  const group = groups.find(([pages]) => pages.includes(state.page));
-  if (!group) return '';
-  const [pages,label] = group;
-  const allowed = pages.filter(page => roles[state.role].pages.includes(page));
-  if (allowed.length < 2) return '';
-  const labels = {classes:'Daftar kelas',schedule:'Kalender','class-team':'Tim pengajar',settings:'Akses Admin',backup:'Cadangan data',tutors:'Staf & tarif',billing:'Tagihan & pembayaran',students:'Data siswa'};
-  return `<nav class="context-nav" aria-label="${label}">${allowed.map(page =>
-    `<a href="#${page}"${page === state.page ? ' aria-current="page"' : ''}>${labels[page] ?? pageCatalog[page].label}</a>`).join('')}</nav>`;
-}
 function render(full, keepControl) {
   const scroll = window.scrollY;
   document.body.dataset.role = state.role;
@@ -356,7 +350,7 @@ function render(full, keepControl) {
   const selection = expected === 'q' ? [keepControl.selectionStart,keepControl.selectionEnd] : null;
   refreshChrome();
   main.classList.toggle('static-update',!full);
-  main.innerHTML = contextNavigation()+views[state.page]();
+  main.innerHTML = views[state.page]();
   icons();
   updatePersonalPanel();
   if (full) window.scrollTo(0,0);

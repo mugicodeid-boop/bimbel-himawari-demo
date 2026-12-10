@@ -114,10 +114,12 @@ function classDetail(key) {
   showDialog(clean(group.name),clean(group.subject)+' · '+clean(group.level),
     definition([['Tingkatan sekolah',group.level],['Tingkatan kelas',group.schoolGrade ? 'Kelas '+group.schoolGrade : 'Semua kelas'],
       ['Pengajar',showName('tutors',group.tutor)],['Anggota aktif',activeClassMembers(group).length+' dari '+group.capacity+' siswa']])+
-    `<div class="actions start">${button('Kelola siswa','users-round','class-roster','soft',`data-key="${clean(key)}"`)}
-      ${button(group.pattern ? 'Ubah pola pasca-try out' : 'Atur pola mingguan','calendar-days','class-plan','primary',`data-key="${clean(key)}"`)}
-      ${button('Revisi kelas','layers','class-revise','small',`data-key="${clean(key)}"`)}
-      ${button('Nama, kapasitas & QR','settings-2','class-settings','small',`data-key="${clean(key)}"`)}</div>
+    actionList('Kelola kelas ini',[
+      ['users-round','Kelola siswa','class-roster',key],
+      ['calendar-days',group.pattern ? 'Ubah jadwal mingguan' : 'Atur jadwal mingguan','class-plan',key],
+      ['layers','Ubah jenjang kelas','class-revise',key],
+      ['settings-2','Nama, kapasitas & QR','class-settings',key],
+    ])+`
     ${group.pattern ? `<h3 class="dialog-subheading">Pola mingguan</h3>
       ${table(['Hari','Jam','Shift','Ruang','Pengajar'],group.pattern.map(slot => [
         classSlotDays[slot.day][1],clean(slot.start+'–'+nominalEnd(slot.start,group.subject)+' WIB'),clean(slot.shift),clean(slot.room),clean(showName('tutors',slot.tutor || group.tutor))
@@ -129,7 +131,7 @@ function classDetail(key) {
 function classReviseForm(key) {
   const group = classById(key);
   if (!group) return;
-  formDialog('Revisi kelas',clean(group.name),'class-revise',schoolFields(group.level,group.schoolGrade,true),{key,label:'Simpan perubahan'});
+  formDialog('Ubah jenjang kelas',clean(group.name),'class-revise',schoolFields(group.level,group.schoolGrade,true),{key,label:'Simpan perubahan'});
   bindGradeOptions(dialog.querySelector('form'),true);
 }
 function submitClassRevision(data,key) {
@@ -240,13 +242,13 @@ function classPlanForm(key, draft = {}) {
     ${selectField('shift'+i,'Shift',[['','Pilih shift'],...shifts],draft['shift'+i] ?? defaults[i]?.shift)}
     ${textField('room'+i,'Ruang',draft['room'+i] ?? defaults[i]?.room ?? '',{attrs:'maxlength="35"'})}
     ${selectField('tutor'+i,'Pengajar pertemuan',[['','Ikuti pengajar utama'],...teachers],draft['tutor'+i] ?? defaults[i]?.tutor,true)}</div></fieldset>`).join('');
-  formDialog(defaults.length ? 'Pola Pasca-Try Out' : 'Atur Pola Mingguan',clean(group.name),'class-plan',
-    (defaults.length ? dateField('tryout','Tanggal try out Himawari',draft.tryout ?? '') : '')+
+  formDialog(defaults.length ? 'Ubah jadwal mingguan' : 'Atur jadwal mingguan',clean(group.name),'class-plan',
+    (defaults.length ? textField('tryout','Tanggal try out Himawari (opsional)',draft.tryout ?? '',{type:'date',optional:true}) : '')+
     selectField('frequency','Pertemuan per minggu',[[2,'2 pertemuan'],[1,'1 pertemuan']],frequency)+
     selectField('tutor','Pengajar utama',teachers,draft.tutor ?? group.tutor),
     {key,label:'Periksa jadwal',footer:slotFields+
       `<p>Durasi ${programMinutes(group.subject)} menit per pertemuan. Pilih Siang untuk jadwal pagi hingga sore atau Malam untuk jadwal malam. Fee mengikuti pilihan ini.</p>
-      <p>${defaults.length ? 'Pola baru berlaku setelah tanggal try out. Jadwal sebelum tanggal mulai dan pertemuan yang sudah terkait absensi atau perubahan siswa tetap tersimpan.' :
+      <p>${defaults.length ? 'Tanggal try out boleh dikosongkan jika belum ada info. Jika diisi, pola baru harus mulai setelah tanggal itu. Jadwal sebelum tanggal mulai dan pertemuan yang sudah terkait absensi atau perubahan siswa tetap tersimpan.' :
         'Pola ini berulang setiap minggu sesuai hari dari pertemuan pertama dan hari pertemuan kedua, jika ada.'}</p>
       <details class="room-demo"><summary>Atur jam buka dan tutup QR</summary><div class="form-grid">
         ${numberField('before','Buka sebelum mulai (menit)',draft.before ?? qr.before,0,180)}
@@ -284,8 +286,8 @@ function prepareClassPlan(data,key) {
   requireInput(validDate(data.date) && data.date >= localToday() && data.date <= addDays(localToday(),364),
     'Pilih tanggal berlaku hari ini atau dalam satu tahun.');
   if (syncWeeklySchedules(data.date)) save();
-  requireInput(!group.pattern || validDate(data.tryout) && data.date > data.tryout,
-    'Pola baru mulai berlaku setelah tanggal try out Himawari.');
+  requireInput(!data.tryout || group.pattern && validDate(data.tryout) && data.date > data.tryout,
+    'Pola baru mulai berlaku setelah tanggal try out Himawari. Kosongkan tanggal try out jika belum ditentukan.');
   validateClassRoster(group,activeClassMembers(group));
   const frequency = Number(data.frequency ?? 2);
   requireInput([1,2].includes(frequency),'Pilih satu atau dua pertemuan per minggu.');

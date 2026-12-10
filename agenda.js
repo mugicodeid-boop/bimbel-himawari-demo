@@ -34,7 +34,7 @@ function weeklyAgenda() {
       <input type="date" class="select-button small" data-control="date" aria-label="Pilih minggu jadwal" value="${state.date}" max="${addDays(today,364)}">
       ${button('','chevron-right','week','small','data-key="7" aria-label="Minggu berikutnya"')}
       ${button('Minggu ini','calendar-days','choose-date','small',`data-key="${today}"`)}
-      ${canEdit() ? '' : shiftControl}
+      ${canEdit() ? '' : shiftControl}${teammate ? '' : calendarViewSwitch()}
     </div></div>
     <div class="weekly-grid" aria-label="Kalender Mingguan">${days.map(day => {
       const sessions = perDay.get(day);
@@ -53,15 +53,15 @@ function weeklySlot(session,teammate) {
   const replaced = tutor && db.covers.some(item => item.session === session.id && item.substitute === session.tutor);
   const isAdmin = canEdit();
   const title = teammate ? [session.subject,sessionLevel(session)].filter(Boolean).join(' · ') : session.title;
-  return `<article class="weekly-slot" data-shift="${shift === 'Malam' ? 'night' : 'day'}">
+  const open = !teammate || isAdmin;
+  return `<${open ? `button type="button" data-action="session-detail" data-key="${clean(session.id)}"` : 'article'} class="weekly-slot" data-shift="${shift === 'Malam' ? 'night' : 'day'}">
     <strong class="weekly-time">${clean(session.start+'–'+(teammate ? withExtensions(session).end : agendaEnd(session)))}</strong>
-    <h4>${clean(title)}</h4>
+    <span class="weekly-title">${clean(title)}</span>
     <p>${clean(teammate ? session.room : [session.subject,sessionLevel(session),session.room].filter(Boolean).join(' · '))}</p>
     ${isAdmin ? `<p>${clean(showName('tutors',session.tutor))}</p>` : ''}
-    <div class="agenda-slot-meta">${chip(shift,shift === 'Malam' ? 'violet' : 'blue')}${replaced ? chip('Pengganti') : ''}
-      ${moved ? chip(RESCHEDULED) : ''}</div>
-    ${teammate && !isAdmin ? '' : openButton('Detail sesi','session-detail',session.id)}
-  </article>`;
+    <span class="agenda-slot-meta">${chip(shift,shift === 'Malam' ? 'violet' : 'blue')}${replaced ? chip('Pengganti') : ''}
+      ${moved ? chip(RESCHEDULED) : ''}</span>
+  </${open ? 'button' : 'article'}>`;
 }
 function classTeamPage() {
   const periodStart = weekStart(localToday());
@@ -164,7 +164,7 @@ function attendanceSnapshot(session) {
   const scanned = active.filter(item => wasPresent(item.entry)).length;
   return {tutor,roster,active,scanned};
 }
-function agendaDayPicker(page,items,isWeek = false) {
+function agendaDayPicker(page,items,isWeek = false,extra = '') {
   const first = weekStart(state.date);
   const dates = Array.from({length:7},(_,i) => addDays(first,i));
   return `<div class="agenda-calendar">
@@ -174,7 +174,7 @@ function agendaDayPicker(page,items,isWeek = false) {
         ${button('','chevron-left','week','small','data-key="-7" aria-label="Minggu sebelumnya"')}
         <input type="date" class="select-button small" data-control="date" aria-label="Pilih tanggal ${page}" value="${state.date}">
         ${button('','chevron-right','week','small','data-key="7" aria-label="Minggu berikutnya"')}
-        ${button(isWeek ? 'Minggu ini' : 'Hari ini','calendar-days','choose-date','small',`data-key="${localToday()}"`)}
+        ${button(isWeek ? 'Minggu ini' : 'Hari ini','calendar-days','choose-date','small',`data-key="${localToday()}"`)}${extra}
       </div>
     </div>
     ${isWeek ? '' : `<div class="week">${dates.map(date => {
@@ -261,7 +261,7 @@ function agendaPanel(attendanceMode = false) {
   </div>` : '';
   const grouping = !attendanceMode && canEdit() ? toolbar('',dropdown('agendaGroup','Kelompokkan agenda',
     [['','Per pengajar'],['room','Per ruang']],state.agendaGroup)) : '';
-  return agendaFilters(attendanceMode)+agendaDayPicker(page,items)+`<div class="agenda-results">${summary}${grouping}
+  return agendaFilters(attendanceMode)+agendaDayPicker(page,items,false,attendanceMode ? '' : calendarViewSwitch())+`<div class="agenda-results">${summary}${grouping}
     ${rows.length ? agendaGroups(rows,attendanceMode) : day.length ? empty('Tidak ada kelas dengan status ini','Pilih status lain untuk melihat absensi.') :
       empty('Belum ada kelas pada tanggal ini','Pilih tanggal lain atau ubah filter.')}
     ${!day.length && next ? `<div class="agenda-next">${button('Lihat '+fullDay(next.date),'arrow-right','choose-date','soft',`data-key="${next.date}"`)}</div>` : ''}

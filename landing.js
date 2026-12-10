@@ -95,9 +95,7 @@ function demoEntryPage() {
       return `<article class="demo-entry-card animate" style="--order:${index+1}">
         ${tile(role.icon)}<h2>${role.label}</h2><p>${descriptions[key]}</p>
         <button class="button primary" type="button" data-action="role" data-key="${key}">Masuk sebagai ${role.label} ${icon('arrow-right')}</button>
-        ${key === 'tutor' && db.tutors.some(item => item.id === ZAHRA_TUTOR && item.status === 'Aktif') ?
-          button('Masuk sebagai Miss Zahra','calendar-days','demo-account','ghost',`data-key="tutor/${ZAHRA_TUTOR}"`) : ''}
-        ${selectableDemoAccounts.includes(key) ? button('Pilih akun contoh','users-round','demo-accounts','ghost',`data-key="${key}"`) : ''}
+        ${selectableDemoAccounts.includes(key) ? `<button class="demo-entry-alt" type="button" data-action="demo-accounts" data-key="${key}">Pilih akun ${role.label} lain</button>` : '<span class="demo-entry-alt" aria-hidden="true">&nbsp;</span>'}
       </article>`;
     }).join('')}</div>
   </main>${publicFooter()}`;

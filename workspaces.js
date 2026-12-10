@@ -29,7 +29,7 @@ function operationalDashboard() {
       openButton('Periksa','session-attendance',flagged[0].id) : ''],
     ['receipt','Tagihan lewat jatuh tempo',periodUnpaid,'billing/'+paymentPeriod+'/unsettled',monthLabel(paymentPeriod),''],
   ].filter(task => task[2] > 0);
-  return pageTitle(isOwner() ? 'Operasional' : 'Beranda kerja',fullDay(today),button('Buat kelas','plus','class-form','primary')+button('Buat tagihan','receipt','invoice-bulk-form','soft'))+
+  return pageTitle('Beranda',fullDay(today),button('Catat perubahan jadwal','calendar-clock','change-menu'))+
     `<section class="workspace-focus animate" aria-label="Sesi kelas berikutnya">
       <div class="workspace-focus-copy"><span class="workspace-focus-label">${icon('calendar-days')} ${active.length ? 'Absensi sedang berjalan' : 'Kelas berikutnya'}</span>
         <h2>${featured ? clean(featured.title) : 'Siapkan jadwal kelas'}</h2>
@@ -46,64 +46,16 @@ function operationalDashboard() {
     </section>
     <div class="dashboard-grid workspace-dashboard">
       <section class="panel animate" style="--order:2">
-        ${panelHead(sessions.length ? 'Agenda Hari Ini' : 'Agenda 7 Hari ke Depan','',linkButton('Buka jadwal','schedule/hari-ini'))}
+        ${panelHead(sessions.length ? 'Kelas hari ini' : 'Kelas 7 hari ke depan','',linkButton('Buka jadwal','schedule/hari-ini'))}
         ${agenda.length ? teachingAgenda(agenda.slice(0,5),'ops') : empty('Jadwal belum tersedia','Atur pertemuan dari daftar kelas.')}
       </section>
       <section class="panel animate workspace-inbox" style="--order:3">
-        ${panelHead('Antrean Kerja','Buka tugas yang perlu ditangani.')}
+        ${panelHead('Perlu ditangani')}
         <div class="task-list">${queue.length ? queue.map(([symbol,title,count,route,caption,action]) => `
           <div class="workspace-task"><a href="#${route}">${tile(symbol,count ? 't-violet' : '')}
           <span><strong>${title}</strong><small>${caption}</small></span>${chip(count,count ? 'blue' : '')}</a>${action}</div>`).join('') : empty('Tidak ada tugas tertunda','Agenda hari ini tetap bisa dipantau dari jadwal.')}</div>
       </section>
-    </div>
-    <section class="panel animate workspace-tools" style="--order:4">
-      ${panelHead('Perubahan Kelas dan Rekap')}
-      <div class="panel-body actions start">
-        ${button('Pindah sesi siswa','repeat-2','move-student-form','soft')}
-        ${button('Tunjuk pengajar pengganti','graduation-cap','cover-select','soft')}
-        ${workspaceLink('Beban pengajar','schedule/beban','calendar-days')+workspaceLink('Lihat extra jam','schedule/extras','timer')}
-        ${workspaceLink('Laporan orang tua','parent-reports','file-text')}
-      </div>
-    </section>`;
-}
-
-function workflowPage() {
-  const flows = {
-    '':[
-      ['Pendaftaran','Orang tua mengisi formulir. Admin membuka antrean dan meninjau data serta program yang dipilih.','Orang Tua → Admin','admissions/pending','Buka antrean','user-round-plus'],
-      ['Penempatan siswa','Admin mengaktifkan pendaftaran dan memilih kelas dengan kursi kosong. Untuk program lain, tambahkan siswa ke kelas program tersebut.','Admin','classes','Buka daftar kelas','users-round'],
-      ['Jadwal mingguan','Admin menetapkan dua hari, jam, ruang, shift, dan pengajar. Jadwal langsung muncul di akun siswa dan pengajar.','Admin → Pengajar dan Siswa','schedule','Buka jadwal','calendar-days'],
-      ['Kehadiran kelas','Saat jendela absensi aktif, QR pribadi muncul. Pengajar dan siswa scan QR dari dashboard masing-masing. Sistem menyimpan kehadiran.','Pengajar dan Siswa → Sistem','attendance','Buka absensi','scan-line'],
-    ],
-    daily:[
-      ['Lihat kelas yang akan berjalan','Admin melihat agenda dan QR aktif dari dashboard. Pengajar melihat jam, ruang, dan daftar peserta dari detail kelasnya.','Admin dan Pengajar','schedule/hari-ini','Lihat jadwal hari ini','calendar-days'],
-      ['Scan QR pribadi','Pengajar dan siswa scan di akun masing-masing. Sistem mencatat waktunya dan menutup absensi sesuai jadwal.','Pengajar dan Siswa → Sistem','attendance','Lihat absensi','scan-line'],
-      ['Tangani perubahan kelas','Admin bisa memindahkan satu siswa ke sesi pengganti atau menunjuk pengajar pengganti. Jadwal akun terkait ikut berubah.','Admin → Pengajar dan Siswa','schedule/changes','Buka reschedule','repeat-2'],
-      ['Periksa hasil absensi','Admin membuka kelas yang perlu dicek dan mengoreksi catatan jika diperlukan. Pengajar melihat hasil scan serta progres mengajar di akun sendiri.','Sistem → Admin dan Pengajar','attendance/hari-ini/review','Lihat kelas yang perlu dicek','clipboard-check'],
-    ],
-    monthly:[
-      ['Catat pembayaran','Admin membuat tagihan dan mencatat pembayaran yang diterima. Bukti dan sisa tagihan tersimpan di pembayaran.','Admin','billing','Buka pembayaran','wallet'],
-      ['Siapkan laporan orang tua','Pilih siswa dan bulan. Laporan mengambil catatan kehadiran dan reschedule dari sesi siswa.','Admin','parent-reports','Buka laporan orang tua','file-text'],
-      isOwner() ?
-        ['Tinjau dan finalisasi fee','Owner meninjau sesi terverifikasi. Fee dihitung dari shift, masa kerja, dan extra jam tercatat.','Owner','payroll','Buka penggajian','banknote'] :
-        ['Hasil kerja masuk rekap Owner','Sesi yang terlaksana, pembayaran, dan absensi masuk ke laporan bulanan. Owner meninjau hasil dan memfinalisasi penggajian.','Sistem → Owner',null,null,'banknote'],
-    ],
-  };
-  const steps = flows[state.tab] ?? flows[''];
-  const sample = db.sessions.filter(session => roomGate(session)?.opened > Date.now() &&
-    activeRoster(session).length && !attendanceStarted(session) && !db.payroll[session.date.slice(0,7)]).sort(bySchedule)[0];
-  return pageTitle('Alur Kerja','Ikuti urutan kerja dari data masuk sampai hasilnya muncul di akun terkait.')+
-    `<section class="panel animate workflow-panel" style="--order:1">
-      ${pills([['','Siswa Baru'],['daily','Kelas Berjalan'],['monthly','Akhir Bulan']],state.tab)}
-      <ol class="workflow-steps">${steps.map(([title,description,actor,route,label,symbol]) => `
-        <li>${tile(symbol)}<div class="workflow-step-copy"><h2>${title}</h2><p>${description}</p><small>${actor}</small></div>
-          ${route ? workspaceLink(label,route,'arrow-right') : ''}</li>`).join('')}</ol>
-    </section>`+(sample ? `<section class="panel animate workspace-tools" style="--order:3">
-      ${panelHead('Coba Satu Kelas',clean(sample.title+' · '+datedSession(sample)+' WIB · '+sample.room+' · '+showName('tutors',sample.tutor)))}
-      <div class="panel-body actions start">
-        ${openButton('Lihat daftar peserta dan jadwal','session-detail',sample.id)}
-      </div>
-    </section>` : '');
+    </div>`;
 }
 
 function teachingAgenda(items,mode='tutor') {
@@ -142,7 +94,7 @@ function tutorDashboard() {
   const summary = teachingSummary(period);
   const future = remaining.filter(item => item.date > today && item.date < addDays(today,8));
   const fallback = future.length ? future : remaining.filter(item => item.date > today).slice(0,1);
-  return pageTitle('Hari ini',clean(actorName())+' · '+fullDay(today),workspaceLink('Jadwal saya','schedule','calendar-days'))+
+  return pageTitle('Hari ini',clean(actorName())+' · '+fullDay(today))+
     `<section class="workspace-focus animate" aria-label="Tugas mengajar berikutnya">
       <div class="workspace-focus-copy"><span class="workspace-focus-label">${icon(qr.active.length ? 'scan-line' : 'calendar-days')} ${qr.active.length ? 'QR kelas aktif' : 'Kelas berikutnya'}</span>
         <h2>${featured ? clean(featured.title) : 'Jadwal mengajar'}</h2>

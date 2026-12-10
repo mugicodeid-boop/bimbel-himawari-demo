@@ -830,3 +830,115 @@ select:disabled{cursor:not-allowed;opacity:.6}
 .owner-report-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}
 @media(max-width:960px){.owner-report-sheets{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:520px){.owner-report-sheets,.owner-report-metrics{grid-template-columns:minmax(0,1fr)}}
+
+/* Navigasi satu tingkat: semua halaman tampil di sidebar, dikelompokkan per pekerjaan */
+.navigation{padding:6px 13px 16px}
+.nav-group+.nav-group{margin-top:16px}
+.nav-group h2{font-size:11px;letter-spacing:0;font-weight:750;color:#8391a8;margin:0 11px 5px}
+.nav-link{min-height:37px;font-size:13px;margin:1px 0}
+.nav-link .nav-count{margin-left:auto;padding:1px 6px;font-size:10.5px;font-weight:800}
+.sidebar-bottom{padding:10px 13px 14px;border-top:1px solid var(--line)}
+.switch-role{width:100%;display:flex;align-items:center;gap:10px;padding:9px 10px;border:1px solid var(--line);border-radius:10px;background:#fff;color:#384b6b;text-align:left;transition:background .2s,border-color .2s}
+.switch-role:hover{background:#f2f6ff;border-color:#c7d8fc;color:var(--blue)}
+.switch-role svg{width:16px;height:16px}
+.switch-role strong,.switch-role small{display:block}
+.switch-role strong{font-size:12.5px}
+.switch-role small{margin-top:2px;font-size:10.5px;color:var(--muted);font-weight:600}
+
+/* Menu unduh */
+.menu{position:relative}
+.menu>summary{list-style:none;cursor:pointer;user-select:none}
+.menu>summary::-webkit-details-marker{display:none}
+.menu>summary svg:last-child{width:13px;height:13px;transition:transform .2s}
+.menu[open]>summary svg:last-child{transform:rotate(180deg)}
+.menu-list{position:absolute;right:0;top:calc(100% + 6px);z-index:8;min-width:172px;padding:5px;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px #142a6422;animation:modal-in .2s var(--ease)}
+.menu-list button{width:100%;display:flex;align-items:center;gap:8px;padding:9px;border:0;border-radius:7px;background:none;font-size:12.5px;font-weight:650;text-align:left}
+.menu-list button:hover{background:#eef4ff;color:var(--blue)}
+.menu-list svg{width:15px;height:15px}
+
+/* Pilihan tampilan kalender */
+.segmented{display:inline-flex;padding:3px;border-radius:9px;background:#eef2f9}
+.segmented button{border:0;background:transparent;min-height:28px;padding:0 12px;border-radius:7px;color:#586d8e;font-size:12px;font-weight:750}
+.segmented button[aria-pressed=true]{background:#fff;color:#2355d4;box-shadow:0 1px 3px #17275022}
+
+/* Aksi di dalam dialog */
+.action-list>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:8px}
+.action-row{display:flex;align-items:center;gap:8px;min-height:40px;padding:6px 10px;border:1px solid var(--line);border-radius:9px;background:#fff;color:#384b6b;font-size:12.5px;font-weight:700;text-align:left;line-height:1.3;transition:background .2s,border-color .2s,color .2s}
+.action-row svg{width:16px;height:16px;color:var(--blue)}
+.action-row:hover{background:#f2f6ff;border-color:#c7d8fc;color:#2156dc}
+.action-row.danger,.action-row.danger svg{color:#b83b53}
+.action-row.danger:hover{background:#fff4f5;border-color:#f1c9cf;color:#a22b44}
+.choice-list{display:grid;gap:7px}
+.choice-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:11px;padding:11px;border:1px solid var(--line);border-radius:11px;background:#fff;text-align:left;transition:background .2s,border-color .2s}
+.choice-row:hover{background:#f2f6ff;border-color:#c7d8fc}
+.choice-row strong,.choice-row small{display:block}
+.choice-row strong{font-size:13.5px}
+.choice-row small{margin-top:3px;font-size:12px;color:var(--muted);line-height:1.45}
+.choice-row>svg{width:15px;height:15px;color:#8a9ab5}
+.dialog-actions{padding-top:12px;border-top:1px solid var(--line);margin-top:6px}
+.panel-note{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:10px 15px;border-bottom:1px solid var(--line);background:#fffaf0;color:#7a5311;font-size:12.5px;font-weight:650}
+.panel-note svg{width:15px;height:15px}
+.panel-note .link-button{margin-left:auto}
+
+/* Slot kalender mingguan bisa diklik langsung */
+button.weekly-slot{display:block;width:100%;text-align:left;cursor:pointer}
+.weekly-slot .weekly-time,.weekly-slot .weekly-title{display:block}
+.weekly-slot .weekly-title{margin:3px 0;color:var(--ink);font-size:12px;font-weight:750;line-height:1.4;overflow-wrap:anywhere}
+.weekly-slot .agenda-slot-meta{margin-top:5px}
+
+/* Pintu masuk demo */
+.demo-entry-alt{align-self:center;padding:4px 2px;border:0;background:none;color:var(--blue);font-size:12.5px;font-weight:700;text-decoration:underline;text-underline-offset:3px}
+.demo-entry-alt:hover{color:var(--blue-dark)}
+
+/* Keterbacaan: teks kerja sehari-hari dinaikkan satu tingkat */
+.page-heading p{font-size:13.5px}
+.button,.select-button{font-size:12.5px;min-height:38px;padding:0 13px}
+.button.small,.select-button.small{font-size:12px;min-height:32px;padding:0 10px}
+.link-button{font-size:12.5px}
+table{font-size:13px}
+th{font-size:11px;letter-spacing:0;text-transform:none;color:#61718d}
+th,td{padding:11px 14px}
+.cell-person small{font-size:11.5px}
+.chip{font-size:11px;padding:4px 8px}
+.tab,.team-nav a{font-size:13px;padding:7px 11px}
+.tabs,.team-nav{gap:4px;padding:10px 14px}
+.team-nav .nav-count{font-size:11px}
+.panel-head h2,.panel-head h3{font-size:16px}
+.panel-head p{font-size:12.5px}
+.input-search input{font-size:13px;min-height:36px;width:210px}
+.metric-label{font-size:12.5px}
+.detail-list div{font-size:13px}
+.field{font-size:12.5px}
+.field input,.field select,.field textarea{font-size:13.5px;min-height:40px}
+.panel-body p,.dialog p{font-size:13px}
+.dialog-subheading{font-size:13.5px}
+.inline-note{font-size:12.5px}
+.data-footer{font-size:12px}
+.empty{font-size:13px}
+.breadcrumb{font-size:13px}
+.profile-copy strong{font-size:12.5px}.profile-copy small{font-size:11px}
+.popover-body>a,.popover-body>button,.result-list>a,.result-list>button{font-size:12.5px}
+.result-list small{font-size:11px}
+.agenda-filters label{font-size:12.5px}
+.agenda-calendar-head p{font-size:12px}
+.agenda-slot-title h3{font-size:13.5px}
+.agenda-slot-title p,.agenda-slot-counts{font-size:12px}
+.workspace-task strong,.work-agenda-detail>strong{font-size:13.5px}
+.workspace-task small,.work-agenda-detail>small,.work-agenda-time small{font-size:12px}
+.work-agenda-time strong{font-size:12.5px}
+.work-agenda-label,.schedule-next-date{font-size:12.5px}
+.workspace-focus-label{font-size:12.5px}
+.workspace-focus p{font-size:13.5px}
+.workspace-focus-counts span{font-size:11.5px}
+.schedule-text strong{font-size:13px}.schedule-text small{font-size:11.5px}.schedule-time{font-size:11px}
+.weekly-day>header h3{font-size:12.5px}.weekly-day>header>span{font-size:11px}
+.weekly-slot p{font-size:11px}.weekly-slot .weekly-time{font-size:11.5px}.weekly-slot .chip{font-size:10px}
+.owner-operation-card>span{font-size:13px}.owner-operation-card>small{font-size:11.5px}
+.toast{font-size:13px}
+.footer{font-size:11.5px}
+.dialog{width:min(560px,calc(100% - 24px))}
+@media(max-width:540px){
+  .action-list>div{grid-template-columns:1fr}
+  .input-search input{width:100%}
+}
+.page-heading:has(.menu){position:relative;z-index:6}

@@ -439,20 +439,6 @@ function submitSessionRoster(data,key) {
   auditAndRender('Daftar peserta sesi diperbarui.','calendar-days');
 }
 
-function roomAttendanceOverview() {
-  const sessions = db.sessions.filter(item => roomGate(item) && (roomOpen(item) || roomGate(item).opened > roomNow(item)))
-    .sort((a,b) => Number(roomOpen(b))-Number(roomOpen(a)) || roomGate(a).opened-roomGate(b).opened).slice(0,4);
-  return `<section class="panel animate" style="--order:2">${panelHead('Jadwal QR Sesi','QR pengajar dan siswa aktif otomatis.')}
-    <div class="panel-body stack">${sessions.length ? sessions.map(item => `<div class="qr-agenda">
-      <strong>${clean(item.title)}</strong>${chip(roomSessionState(item))}
-      <small>${windowLabel(roomGate(item).opened)} · ${clean(item.room)}</small>
-      <div class="actions start">
-        ${attendanceStarted(item) ? '' : openButton('Atur QR','qr-plan-form',item.id)}
-      </div></div>`).join('') : empty('Belum ada jadwal QR berikutnya','Atur jadwal dari menu Jadwal Kelas.')}
-      ${linkButton('Lihat jadwal kelas','schedule')}</div>
-  </section>`;
-}
-
 function extraTutorMinutes(tutor,period) {
   const bySession = new Map();
   let manual = 0;
