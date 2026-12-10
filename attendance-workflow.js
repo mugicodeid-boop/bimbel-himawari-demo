@@ -319,7 +319,7 @@ function studentMoveForm(key) {
   const origin = getSession(key);
   if (!origin) {
     const options = db.sessions.filter(item => activeRoster(item).some(student => canMoveStudent(item,student)));
-    return formDialog('Pindah Sesi Siswa','Pilih sesi asal untuk memindahkan satu siswa.','move-source',
+    return formDialog('Reschedule','Pilih sesi asal siswa yang ingin di-reschedule.','move-source',
       selectField('session','Sesi asal',[['','Pilih sesi'],...sessionOptions(options)]),{label:'Lanjutkan'});
   }
   const self = state.role === 'student';
@@ -327,7 +327,7 @@ function studentMoveForm(key) {
   if (self && !canMoveStudent(origin,person)) return;
   const students = activeRoster(origin).filter(student => canMoveStudent(origin,student));
   const targets = replacementSlots(origin).filter(target => !self || !studentMoveIssue(origin,target,person));
-  formDialog(self ? 'Ganti jadwal' : 'Pindah sesi siswa',clean(origin.title)+' · '+datedSession(origin),self ? 'self-move' : 'move-student',
+  formDialog(self ? 'Ganti jadwal' : 'Reschedule',clean(origin.title)+' · '+datedSession(origin),self ? 'self-move' : 'move-student',
     (self ? '' : selectField('student','Siswa',[['','Pilih siswa'],...students.map(student => [student,showName('students',student)])]))+
     selectField('target','Sesi pengganti',[['','Pilih sesi'],...targets.map(item => [item.id,item.title+' · '+datedSession(item)+(self && activeRoster(item).includes(person) ? ' · Tambah waktu' : '')])])+
     notesField('reason','Alasan reschedule'),{

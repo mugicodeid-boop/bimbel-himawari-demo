@@ -942,3 +942,6 @@ th,td{padding:11px 14px}
   .input-search input{width:100%}
 }
 .page-heading:has(.menu){position:relative;z-index:6}
+
+.field input,.field select,.field textarea{min-width:0;max-width:100%}
+@media(max-width:540px){.field input[type=date],.field input[type=time],.field input[type=month]{-webkit-appearance:none;appearance:none;text-align:left}}

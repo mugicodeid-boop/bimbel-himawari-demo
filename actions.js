@@ -1,10 +1,10 @@
 const tutorOptions = (subject = '', active = false) => db.tutors.filter(item => (!active || item.status === 'Aktif') && (!subject || subjectsForTutor(item).includes(subject))).map(tutor => [tutor.id,tutor.name]);
-function tutorChoices(program, chosen = '') {
+function tutorChoices(program, chosen = '', blank = 'Pilih pengajar') {
   const active = db.tutors.filter(item => item.status === 'Aktif' || item.id === chosen).sort((a,b) => a.name.localeCompare(b.name,'id'));
   const teaches = active.filter(item => subjectsForTutor(item).includes(program));
   const others = active.filter(item => !teaches.includes(item));
   const group = (label,list) => list.length ? `<optgroup label="${clean(label)}">${optionList(list.map(item => [item.id,item.name]),chosen)}</optgroup>` : '';
-  return optionList([['','Pilih pengajar']],chosen)+group('Mengajar '+program,teaches)+group('Pengajar lain',others);
+  return optionList([['',blank]],chosen)+group('Mengajar '+program,teaches)+group('Pengajar lain',others);
 }
 const studentOptions = (active = false) => db.students.filter(item => !active || item.status === 'Aktif').map(student => [student.id,student.name]);
 const sessionOptions = items => items.slice().sort(byNewest).map(item => [item.id,item.title+' · '+shortDate(item.date)+' · '+item.start]);
@@ -30,11 +30,22 @@ function studentProgramsField(item,teaching = false) {
 }
 function assignMeetingForm() {
   const classes = (db.classes ?? []).filter(group => group.students.length)
-    .sort((a,b) => a.name.localeCompare(b.name,'id'));
-  formDialog('Atur jadwal mingguan','Pilih kelas yang peserta dan programnya sudah ditetapkan.','choose-class-plan',
-    selectField('classId','Kelas',[['','Pilih kelas'],...classes.map(group => [group.id,group.name+' · '+group.students.length+' siswa'])]),
-    {label:'Lanjut atur pola',submitDisabled:!classes.length,
-      footer:'<p class="inline-note">Tentukan satu atau dua pertemuan per minggu. Jadwal berulang otomatis untuk minggu berikutnya.</p>'});
+    .sort((a,b) => a.name.localeCompare(b.name,'id',{numeric:true}));
+  const programs = subjects.filter(program => classes.some(group => group.subject === program));
+  formDialog('Atur jadwal mingguan','Saring per program dan jenjang, lalu pilih kelasnya. Pengajar bisa diganti di langkah berikutnya.','choose-class-plan',
+    selectField('program','Program',programs,programs[0],true)+
+    selectField('level','Jenjang',[['','Semua jenjang'],...sessionLevels],'',true)+
+    groupField('Kelas','<select name="classId" aria-label="Kelas" required></select>',true),
+    {label:'Lanjut atur jadwal',submitDisabled:!classes.length});
+  const {program,level,classId} = dialog.querySelector('form').elements;
+  const update = () => {
+    const matches = classes.filter(group => group.subject === program.value && (!level.value || group.level === level.value));
+    classId.innerHTML = optionList([['',matches.length ? 'Pilih kelas ('+matches.length+')' : 'Tidak ada kelas untuk pilihan ini'],
+      ...matches.map(group => [group.id,group.name+' · '+showName('tutors',group.tutor)+' · '+group.students.length+' siswa'])],'');
+  };
+  program.addEventListener('change',update);
+  level.addEventListener('change',update);
+  update();
 }
 
 function attachSessionFields(existing) {
@@ -317,7 +328,7 @@ function sessionDetail(session) {
     changes = actionList('Ubah pertemuan ini',[
       ...(locked ? [] : [['calendar-clock','Ubah tanggal, jam, atau ruang','move-form',key]]),
       ...(started ? [] : [['graduation-cap','Tunjuk pengajar pengganti','cover-form',key]]),
-      ...(roster.some(student => canMoveStudent(session,student)) ? [['repeat-2','Pindahkan satu siswa','move-student-form',key]] : []),
+      ...(roster.some(student => canMoveStudent(session,student)) ? [['repeat-2','Reschedule siswa','move-student-form',key]] : []),
       ...(!session.classId && !locked ? [['users-round','Atur peserta','roster-form',key]] : []),
       ...(roster.length && !session.cancellation ? [['timer','Catat extra jam','extra-form',key]] : []),
       ...(started ? [] : [['qr-code','Atur waktu QR','qr-plan-form',key]]),
@@ -468,8 +479,8 @@ function invoiceDetail(item) {
   if (!canViewInvoice(item)) return;
   const paid = moneyPaid(item);
   const ratio = percent(paid,item.total);
-  const ledger = item.payments.length ? table(['Tanggal','Nominal','Metode','Bukti'],item.payments.map((entry,index) =>
-    [formatDate(entry.date),rupiah(entry.amount),clean(entry.method),button('Lihat bukti','receipt-text','receipt-detail','small',receiptAttributes(item.id,index))])) : empty('Belum ada pembayaran',canEdit() ? 'Catat pembayaran setelah dana diterima.' : 'Bukti muncul setelah administrasi mencatat pembayaran.');
+  const ledger = item.payments.length ? table(['Tanggal','Nominal','Metode','Admin','Bukti'],item.payments.map((entry,index) =>
+    [formatDate(entry.date),rupiah(entry.amount),clean(entry.method),clean(entry.admin || '—'),button('Lihat bukti','receipt-text','receipt-detail','small',receiptAttributes(item.id,index))])) : empty('Belum ada pembayaran',canEdit() ? 'Catat pembayaran setelah dana diterima.' : 'Bukti muncul setelah administrasi mencatat pembayaran.');
   const progress = `<div class="invoice-summary"><div><strong>${rupiah(paid)} <small>terbayar</small></strong>${chip(invoiceStatus(item))}</div><progress aria-label="Persentase terbayar" value="${ratio}" max="100">${ratio}%</progress><small>${ratio}% dari ${rupiah(item.total)}</small></div>`;
   showDialog('Detail Tagihan',clean(studentRecord(item))+' · '+monthLabel(item.period),progress+
     definition([['Jatuh tempo',formatDate(item.due)],['Sisa tagihan',rupiah(item.total-paid)]])+`<h3 class="dialog-subheading">Riwayat Pembayaran</h3>`+ledger+
@@ -529,14 +540,18 @@ function payForm(item) {
   const remainder = item.total-moneyPaid(item);
   if (remainder <= 0) return toast('Tagihan ini sudah lunas.',true);
   formDialog('Catat Pembayaran',clean(studentRecord(item))+' · Sisa '+rupiah(remainder),'payment',
-    numberField('amount','Nominal dibayar (Rp)',remainder,1,remainder)+dateField('date','Tanggal pembayaran',localToday())+
-    timeField('time','Jam pembayaran (WIB)',localTime())+selectField('method','Metode',paymentMethods)+
+    dateField('date','Tanggal pembayaran',localToday())+timeField('time','Jam pembayaran (WIB)',localTime())+
+    numberField('amount','Nominal dibayar (Rp)',remainder,1,remainder)+selectField('method','Metode',paymentMethods)+
+    `<div class="field wide" data-payment-admin>${textField('admin','Nama admin penerima',actorName(),{attrs:'maxlength="65"'})}</div>`+
     `<div class="payment-proof-fields stack" data-payment-proof>${groupField('Foto atau screenshot bukti pembayaran',
       '<input type="file" name="proof" accept="image/png,image/jpeg,image/webp">',true)}<p>PNG, JPG, atau WebP, maksimal 12 MB.</p></div>`,{key:item.id});
   const form = dialog.querySelector('form');
-  const {method,proof} = form.elements;
+  const {method,proof,admin} = form.elements;
   const updateProof = () => {
     const required = requiresPaymentImage(method.value);
+    const cash = method.value === 'Tunai';
+    form.querySelector('[data-payment-admin]').hidden = !cash;
+    admin.disabled = !cash;
     form.querySelector('[data-payment-proof]').hidden = !required;
     proof.required = required;
     proof.disabled = !required;
@@ -959,7 +974,8 @@ function submitTutor(data,key) {
   const upcomingPrograms = db.sessions.filter(item => item.tutor === key && sessionTimes(item).end > Date.now()).map(item => item.subject);
   requireInput(data.status !== 'Nonaktif' || !upcomingPrograms.length,
     'Alihkan pertemuan yang masih terjadwal sebelum menonaktifkan pengajar.');
-  requireInput(upcomingPrograms.every(item => assigned.includes(item)),'Pindahkan kelas mendatang sebelum menghapus program pengajarnya.');
+  const previous = subjectsForTutor(pick('tutors',key));
+  requireInput(upcomingPrograms.every(item => assigned.includes(item) || !previous.includes(item)),'Pindahkan kelas mendatang sebelum menghapus program pengajarnya.');
   upsert(db.tutors,key,{...data,subject:assigned[0],subjects:assigned});
   auditAndRender((key ? 'Profil pengajar diperbarui · ' : 'Pengajar ditambahkan · ')+data.name,'graduation-cap',true);
 }
@@ -1077,7 +1093,8 @@ async function submitPayment(data,key) {
     const invoice = db.invoices.find(item => item.id === key);
     const amount = Number(data.amount);
     requireInput(invoice && Number.isSafeInteger(amount) && amount > 0 && amount <= invoice.total-moneyPaid(invoice),'Nominal pembayaran melebihi sisa tagihan atau tidak valid.');
-    const payment = {amount,date:data.date,time:data.time,method:data.method,note:'',admin:actorName(),
+    requireInput(data.method !== 'Tunai' || data.admin,'Isi nama admin yang menerima pembayaran tunai.');
+    const payment = {amount,date:data.date,time:data.time,method:data.method,note:'',admin:data.method === 'Tunai' ? data.admin.slice(0,65) : actorName(),
       program:paymentProgram(invoice),...(proof ? {proof} : {})};
     invoice.payments.push(payment);
     const message = 'Pembayaran dicatat · '+studentRecord(invoice);
@@ -1308,7 +1325,7 @@ const managementActions = {
   'change-menu':() => showDialog('Catat perubahan jadwal','Pilih jenis perubahan. Jadwal di akun pengajar dan siswa ikut diperbarui.',
     `<div class="choice-list">${[
       ['calendar-clock','Ubah jadwal satu pertemuan','Ganti tanggal, jam, atau ruang untuk semua peserta.','move-select'],
-      ['repeat-2','Pindahkan satu siswa','Siswa ikut pertemuan lain sebagai pengganti.','move-student-form'],
+      ['repeat-2','Reschedule','Satu siswa ikut pertemuan lain sebagai pengganti.','move-student-form'],
       ['graduation-cap','Tunjuk pengajar pengganti','Pengajar lain mengisi satu pertemuan.','cover-select'],
       ['timer','Catat extra jam','Tambahan waktu belajar di luar durasi reguler.','extra-select'],
     ].map(([symbol,label,caption,action]) => `<button type="button" class="choice-row" data-action="${action}">${tile(symbol)}<span><strong>${label}</strong><small>${caption}</small></span>${icon('chevron-right')}</button>`).join('')}</div>`),

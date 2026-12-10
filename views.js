@@ -149,7 +149,7 @@ function tutors() {
     ])}
   </section>`;
 }
-const scheduleChangeTypes = [['move','Pindah sesi siswa'],['change','Jadwal pertemuan diubah'],['cover','Pengajar pengganti'],['extra','Extra jam']];
+const scheduleChangeTypes = [['move','Reschedule'],['change','Jadwal pertemuan diubah'],['cover','Pengajar pengganti'],['extra','Extra jam']];
 function scheduleChanges() {
   const title = key => db.sessions.find(item => item.id === key)?.title ?? 'Sesi kelas';
   const records = [
