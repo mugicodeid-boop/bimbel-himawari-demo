@@ -3,7 +3,7 @@ const menuItems = [
   ['classes','Kelas','panels-top-left'],['schedule','Jadwal Kelas','calendar-days'],['attendance','Absensi','scan-line'],
   ['students','Data Siswa','users-round'],['admissions','Pendaftaran','user-round-plus'],['points','Poin Siswa','star'],
   ['parent-reports','Laporan Orang Tua','file-text'],['billing','Pembayaran','wallet'],['my-billing','Tagihan Saya','wallet'],['payroll','Penggajian','banknote'],
-  ['reports','Laporan','chart-no-axes-combined'],['settings','Pengaturan','shield-check'],['tutors','Pengajar & Karyawan','graduation-cap'],
+  ['reports','Laporan','chart-no-axes-combined'],['settings','Pengaturan','shield-check'],['tutors','Tutor','graduation-cap'],
   ['backup','Backup Data','database-backup'],['access','Akses Demo','shield'],
 ];
 const pageCatalog = Object.fromEntries(menuItems.map(([key,label,symbol]) => [key,{label,symbol}]));
@@ -15,7 +15,7 @@ const roles = {
     pages:[...adminPages,'payroll','reports','tutors','settings','backup'],
     nav:[['',[['dashboard','Ringkasan']]],academicNav,studentNav,
       ['Keuangan',[['billing','Pembayaran'],['payroll','Penggajian'],['reports','Laporan bulanan']]],
-      ['Pengaturan',[['tutors','Pengajar & staf'],['settings','Akses admin'],['backup','Cadangan data']]]]},
+      ['Pengaturan',[['tutors','Tutor'],['settings','Akses admin'],['backup','Cadangan data']]]]},
   admin:{label:'Admin',title:'Administrator',icon:'shield-check',description:'Jadwal, siswa, absensi, dan tagihan',pages:adminPages,
     nav:[['',[['dashboard','Beranda']]],academicNav,studentNav,['Keuangan',[['billing','Pembayaran']]]]},
   tutor:{label:'Pengajar',title:'Pengajar',icon:'graduation-cap',description:'Jadwal mengajar dan QR pribadi',pages:['dashboard','schedule','class-team','attendance','teaching'],

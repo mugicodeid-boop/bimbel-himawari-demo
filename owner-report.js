@@ -204,17 +204,12 @@ function buildOwnerWorkbook(period) {
     ['Saldo bersih',null,excelAmountCell(finance.balance,'C'+totalsAt+'-C'+(totalsAt+1))],
   ]);
 
-  const schedule = styledReportSheet('Jadwal Pertemuan',period,[29,22,52,25,27,29,18,23]);
-  appendReportTable(schedule,['Tanggal & Hari','Jam','Program / Kelas','Mata Pelajaran','Nama Pengajar','Nama Siswa','Pertemuan Ke-','Status'],
-    scheduled.flatMap(({session,number,status}) => {
-      const date = excelDateCell(session.date,'"'+formatDate(session.date,{weekday:'long'})+', "dd/mm/yyyy');
-      const roster = sessionRoster(session);
-      return (roster.length ? roster : ['']).map(student => [
-        date,session.start+'–'+extendedEnd(session,movesInto(session,student)?.minutes ?? 0),reportSessionLabel(session),session.subject,
-        showName('tutors',session.tutor),student ? showName('students',student) : '',number,
-        status !== 'Dibatalkan' && student && isMovedOut(session,student) ? 'Diganti' : status,
-      ]);
-    }),true);
+  const schedule = styledReportSheet('Jadwal Pertemuan',period,[29,22,52,25,27,16,18,23]);
+  appendReportTable(schedule,['Tanggal & Hari','Jam','Program / Kelas','Mata Pelajaran','Nama Pengajar','Jumlah Siswa','Pertemuan Ke-','Status'],
+    scheduled.map(({session,number,status}) => [
+      excelDateCell(session.date,'"'+formatDate(session.date,{weekday:'long'})+', "dd/mm/yyyy'),session.start+'–'+withExtensions(session).end,
+      reportSessionLabel(session),session.subject,showName('tutors',session.tutor),activeRoster(session).length,number,status,
+    ]),true);
 
   [izin,hadir,cash,schedule].forEach((sheet,index) => XLSX.utils.book_append_sheet(book,sheet,ownerReportSheets[index]));
   return book;

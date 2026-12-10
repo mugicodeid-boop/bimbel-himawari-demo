@@ -134,18 +134,13 @@ function admissions() {
   </section>`;
 }
 function tutors() {
-  const employeeTab = state.tab === 'employees';
-  const items = (employeeTab ? db.employees : db.tutors).filter(item => queryMatches(item.name,subjectsForTutor(item).join(' '),item.position) && (!state.filter || subjectsForTutor(item).includes(state.filter)));
-  const actions = exportMenu('staff-export','staff-pdf') +
-    button(employeeTab ? 'Tambah karyawan' : 'Tambah pengajar','plus',employeeTab ? 'employee-form' : 'tutor-form','primary');
-  const headers = employeeTab ? ['Nama karyawan','Posisi','Mulai bekerja','Status','Aksi'] : ['Nama pengajar','Mata pelajaran','Mulai bekerja','Ketersediaan','Status','Aksi'];
-  return pageTitle('Pengajar & staf','Kelola profil pengajar, staf, dan ketersediaan mengajar.',actions) + `<section class="panel animate" style="--order:1">
-    ${pills([['','Pengajar'],['employees','Karyawan']],state.tab)}
-    ${toolbar(searchBox(employeeTab ? 'Cari karyawan…' : 'Cari pengajar…'),employeeTab ? '' : dropdown('filter','Filter mata pelajaran',[['','Semua mata pelajaran'],...subjects],state.filter))}
-    ${dataRows(items,headers,(item,i) => [
-      personCell(item.name,employeeTab ? '' : item.position,i),clean(employeeTab ? item.position : subjectsForTutor(item).join(' · ')),formatDate(item.started),
-      ...(employeeTab ? [] : [clean(item.availability)]),chip(item.status),
-      openButton('Detail',employeeTab ? 'employee-detail' : 'tutor-detail',item.id),
+  const items = db.tutors.filter(item => queryMatches(item.name,subjectsForTutor(item).join(' '),item.position) && (!state.filter || subjectsForTutor(item).includes(state.filter)));
+  return pageTitle('Tutor','Kelola profil tutor, mata pelajaran, dan ketersediaan mengajar.',exportMenu('staff-export','staff-pdf')+button('Tambah tutor','plus','tutor-form','primary')) +
+    `<section class="panel animate" style="--order:1">
+    ${toolbar(searchBox('Cari tutor…'),dropdown('filter','Filter mata pelajaran',[['','Semua mata pelajaran'],...subjects],state.filter))}
+    ${dataRows(items,['Nama tutor','Mata pelajaran','Mulai bekerja','Ketersediaan','Status','Aksi'],(item,i) => [
+      personCell(item.name,item.position,i),clean(subjectsForTutor(item).join(' · ')),formatDate(item.started),clean(item.availability),chip(item.status),
+      openButton('Detail','tutor-detail',item.id),
     ])}
   </section>`;
 }
