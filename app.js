@@ -26,8 +26,8 @@ const roles = {
 };
 const navItems = role => roles[role].nav.flatMap(([,items]) => items);
 const demoRoles = ['owner','admin','tutor','student'];
-const DB_KEY = 'himawari-demo-v2';
-try { localStorage.removeItem('himawari-demo-v1'); } catch {}
+const DB_KEY = 'himawari-demo-v3';
+try { for (const old of ['himawari-demo-v1','himawari-demo-v2']) localStorage.removeItem(old); } catch {}
 const DEMO_ROLE_KEY = 'himawari-demo-role';
 const demoAccountKey = role => 'himawari-demo-account-'+role;
 const byId = id => document.getElementById(id);

@@ -13,15 +13,22 @@ function campusTutor(id,name,subjects,started) {
   return {id,name,subject:subjects[0],subjects,started,availability:'Senin–Sabtu sesuai jadwal',position:'Tutor',status:'Aktif',contact:'—'};
 }
 
+// One example class per program and school level: SD covers grades 1–6, SMP 7–9, SMA/SMK 10–12.
 const campusClasses = [
-  ['Calistung SD','Calistung','SD','2 SD','t4',[[0,'14:00'],[5,'09:00']],'Ruang 4'],
-  ['IPA SD','IPA','SD','5 SD','t3',[[2,'15:00'],[4,'18:30']],'Ruang 3'],
-  ['IPA SMP','IPA','SMP','8 SMP','t8',[[2,'18:00'],[5,'13:30']],'Ruang 4'],
-  ['Matematika SMA/SMK','Matematika','SMA/SMK','10 SMA','t7',[[0,'17:30'],[5,'12:00']],'Ruang 3'],
-  ['Bahasa Inggris SD','Bahasa Inggris','SD','6 SD','t6',[[1,'16:30'],[4,'14:00']],'Ruang 2'],
-  ['IPA SMA/SMK','IPA','SMA/SMK','11 SMA','t3',[[1,'15:00'],[3,'15:00']],'Ruang 1'],
+  ['Matematika SD','Matematika','SD','t1',[[0,'10:30'],[3,'10:30']],'Ruang A'],
+  ['Matematika SMP','Matematika','SMP',ZAHRA_TUTOR,[[0,'16:00'],[4,'14:00']],'Ruang Zahra'],
+  ['Matematika SMA/SMK','Matematika','SMA/SMK','t7',[[0,'17:30'],[5,'12:00']],'Ruang 3'],
+  ['Bahasa Inggris SD','Bahasa Inggris','SD','t6',[[1,'16:30'],[4,'14:00']],'Ruang 2'],
+  ['Bahasa Inggris SMP','Bahasa Inggris','SMP','t2',[[1,'14:00'],[4,'14:00']],'Ruang B'],
+  ['Bahasa Inggris SMA/SMK','Bahasa Inggris','SMA/SMK','t2',[[1,'16:00'],[4,'16:00']],'Ruang B'],
+  ['IPA SD','IPA','SD','t3',[[2,'15:00'],[4,'18:30']],'Ruang 3'],
+  ['IPA SMP','IPA','SMP','t8',[[2,'18:00'],[5,'13:30']],'Ruang 4'],
+  ['IPA SMA/SMK','IPA','SMA/SMK','t3',[[1,'15:00'],[3,'15:00']],'Ruang 1'],
+  ['Calistung SD','Calistung','SD','t4',[[0,'14:00'],[5,'09:00']],'Ruang 4'],
+  ['Persiapan UTBK','Persiapan UTBK','UTBK','t5',[[2,'19:00'],[5,'19:00']],'Ruang C'],
 ];
-const CAMPUS_CLASS_SIZE = 8;
+const campusGrades = {SD:['1 SD','2 SD','3 SD','4 SD','5 SD','6 SD'],SMP:['7 SMP','8 SMP','9 SMP'],'SMA/SMK':['10 SMA','11 SMA','12 SMK'],UTBK:['12 SMA']};
+const CAMPUS_CLASS_SIZE = 9;
 
 function addCampusDemo(data) {
   if (data.campusDemoAdded) return false;
@@ -31,9 +38,7 @@ function addCampusDemo(data) {
   const through = weeklyHorizon(today);
   const monday = weekStart(from);
   const weeks = Math.floor((dateAt(through)-dateAt(monday))/604800000)+1;
-  const zahra = data.tutors.find(item => item.id === ZAHRA_TUTOR) ??
-    campusTutor(ZAHRA_TUTOR,'Miss Zahra',['Matematika'],'2023-08-15');
-  if (!data.tutors.some(item => item.id === ZAHRA_TUTOR)) data.tutors.push(zahra);
+  if (!data.tutors.some(item => item.id === ZAHRA_TUTOR)) data.tutors.push(campusTutor(ZAHRA_TUTOR,'Miss Zahra',['Matematika'],'2023-08-15'));
 
   const added = [];
   const groups = [];
@@ -47,18 +52,7 @@ function addCampusDemo(data) {
     added.push(student);
     return student.id;
   };
-  const zahraGroups = [
-    ['Matematika SMP · Kelompok sore', '8 SMP', 10, [[0,'16:00'],[4,'14:00']]],
-    ['Matematika SMP · Kelompok awal', '9 SMP', 9, [[1,'13:30'],[2,'13:30']]],
-    ['Matematika SMP · Privat', '8 SMP', 1, [[0,'17:30'],[4,'12:30']]],
-  ];
-  for (const [name,grade,size,slots] of zahraGroups) {
-    groups.push({id:id(),name,subject:'Matematika',level:'SMP',tutor:zahra.id,
-      capacity:size === 1 ? 1 : 12,students:Array.from({length:size},() => createStudent('Matematika',grade)),
-      pattern:slots.map(([day,start]) => ({day,start,shift:'Siang',room:'Ruang Zahra'})),weekly:{from,through}});
-  }
-
-  // Base students without a class join the matching example class, so every program has one small class.
+  // Base students join the class of their own program and level; example students fill the remaining seats.
   const waiting = new Map();
   for (const student of data.students) {
     if (student.status !== 'Aktif' || !/^s\d+$/.test(student.id) || placed.has(student.id)) continue;
@@ -68,23 +62,17 @@ function addCampusDemo(data) {
     if (!waiting.has(key)) waiting.set(key,[]);
     waiting.get(key).push(student.id);
   }
-  for (const [name,subject,level,grade,preferred,slots,room] of campusClasses) {
-    if ((data.classes ?? []).some(group => group.name === name)) continue;
+  for (const [name,subject,level,preferred,slots,room] of campusClasses) {
+    if ((data.classes ?? []).some(group => group.subject === subject && group.level === level)) continue;
     const tutor = data.tutors.find(item => item.id === preferred && item.status === 'Aktif' && subjectsForTutor(item).includes(subject)) ??
       data.tutors.find(item => item.status === 'Aktif' && subjectsForTutor(item).includes(subject));
     if (!tutor) continue;
-    const students = (waiting.get(level+'|'+subject) ?? []).splice(0,classCapacity(level));
-    while (students.length < CAMPUS_CLASS_SIZE) students.push(createStudent(subject,grade));
-    groups.push({id:id(),name,subject,level,tutor:tutor.id,capacity:classCapacity(level),students,
+    const capacity = classCapacity(level);
+    const students = (waiting.get(level+'|'+subject) ?? []).splice(0,capacity);
+    const grades = subject === 'Calistung' ? campusGrades.SD.slice(0,3) : campusGrades[level];
+    for (let i = 0; students.length < Math.min(CAMPUS_CLASS_SIZE,capacity-1); i++) students.push(createStudent(subject,grades[i%grades.length]));
+    groups.push({id:id(),name,subject,level,tutor:tutor.id,capacity,students,
       pattern:slots.map(([day,start]) => ({day,start,shift:start >= '18:00' ? 'Malam' : 'Siang',room})),weekly:{from,through}});
-  }
-  for (const [key,students] of waiting) {
-    const [level,subject] = key.split('|');
-    for (const student of students) {
-      const group = (data.classes ?? []).filter(item => item.subject === subject && item.level === level && item.students.length < item.capacity)
-        .sort((a,b) => a.students.length-b.students.length)[0];
-      if (group) group.students.push(student);
-    }
   }
   data.students.push(...added);
   (data.classes ??= []).push(...groups);

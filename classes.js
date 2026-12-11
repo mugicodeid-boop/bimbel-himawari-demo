@@ -442,23 +442,8 @@ function validClasses(data) {
 }
 
 function addWeeklyDemoClasses(data) {
-  if (data.weeklyDemoAdded || data.classes?.length) return false;
-  const samples = [
-    ['Matematika SMP A','Matematika','SMP','t1',['s1','s4','s16','s24','s31'],0,3,'09:00','Siang','Ruang A'],
-    ['Matematika SD A','Matematika','SD','t1',['s9','s22','s28'],0,3,'12:00','Siang','Ruang A'],
-    ['Matematika SMP B','Matematika','SMP','t7',['s14','s29'],1,4,'19:00','Malam','Ruang A'],
-    ['Bahasa Inggris SMP','Bahasa Inggris','SMP','t2',['s5','s26'],1,4,'14:00','Siang','Ruang B'],
-    ['Bahasa Inggris SMA/SMK','Bahasa Inggris','SMA/SMK','t2',['s2','s17','s30'],1,4,'16:00','Siang','Ruang B'],
-    ['Persiapan UTBK','Persiapan UTBK','UTBK','t5',['s6','s13','s20','s27'],2,5,'19:00','Malam','Ruang C'],
-  ];
-  const from = addDays(localToday(),1);
-  data.classes = samples.flatMap(([name,subject,level,tutor,ids,first,second,start,shift,room]) => {
-    const students = ids.filter(key => classMatches(data.students.find(item => item.id === key),{subject,level}));
-    if (!students.length || !data.tutors.some(item => item.id === tutor && item.status === 'Aktif' && subjectsForTutor(item).includes(subject))) return [];
-    return [{id:id(),name,subject,level,tutor,students,capacity:classCapacity(level),
-      pattern:[first,second].map(day => ({day,start,shift,room})),qr:{before:10,after:20},
-      weekly:{from,through:addDays(from,-1)}}];
-  });
+  if (data.weeklyDemoAdded) return false;
+  data.classes ??= [];
   data.weeklyDemoAdded = true;
   return true;
 }

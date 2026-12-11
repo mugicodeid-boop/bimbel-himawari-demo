@@ -100,7 +100,9 @@ function students() {
   const items = db.students.filter(item => queryMatches(item.id,item.name,item.school,programsLabel(item),item.parent) &&
     (!state.filter || item.status === state.filter) &&
     (state.studentScope !== 'unplaced' || pending.has(item.id)) && (!state.studentLevel || studentFitsLevel(item,state.studentLevel)) &&
-    (!state.studentProgram || programsFor(item).includes(state.studentProgram)) && (!group || group.students.includes(item.id)));
+    (!state.studentProgram || programsFor(item).includes(state.studentProgram)) && (!group || group.students.includes(item.id)))
+    .map((item,index) => ({item,index,level:(sessionLevels.indexOf(gradeLevel(item.grade))+sessionLevels.length+1)%(sessionLevels.length+1),grade:Number(item.grade.match(/\d+/)?.[0] ?? 99)}))
+    .sort((a,b) => a.level-b.level || a.grade-b.grade || a.item.name.localeCompare(b.item.name,'id')).map(entry => entry.item);
   return pageTitle('Data siswa','Kelola profil siswa, wali, program belajar dan penempatan kelas.',button('Tambah siswa','user-round-plus','student-form','primary')) +
     `<section class="panel animate" style="--order:1">
     <nav class="team-nav" aria-label="Daftar siswa">
