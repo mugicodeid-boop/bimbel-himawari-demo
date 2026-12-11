@@ -326,17 +326,23 @@ function studentMoveForm(key) {
   if (self && !canMoveStudent(origin,person)) return;
   const students = activeRoster(origin).filter(student => canMoveStudent(origin,student));
   const targets = replacementSlots(origin).filter(target => !self || !studentMoveIssue(origin,target,person));
+  const level = sessionLevel(origin);
+  const fitsLevel = item => !level || !sessionLevel(item) || sessionLevel(item) === level;
+  const className = [origin.subject,level].filter(Boolean).join(' ');
   formDialog(self ? 'Ganti jadwal' : 'Reschedule',clean(origin.title)+' · '+datedSession(origin),self ? 'self-move' : 'move-student',
     (self ? '' : selectField('student','Siswa',[['','Pilih siswa'],...students.map(student => [student,showName('students',student)])]))+
-    dateField('targetDate','Tanggal pengganti',targets[0]?.date ?? origin.date)+
+    dateField('targetDate','Tanggal pengganti',(targets.find(fitsLevel) ?? targets[0])?.date ?? origin.date)+
     selectField('slot','Sesi pengganti',[['','Pilih sesi']])+selectField('target','Tutor pengganti',[['','Pilih tutor']])+
+    `<div class="field wide makeup-options"><div id="makeup-dates" class="inline-note" hidden></div>
+      <label class="check-line"><input type="checkbox" name="otherLevels"> Tampilkan juga pertemuan ${clean(origin.subject)} dari jenjang lain</label></div>`+
     notesField('reason','Alasan reschedule'),{
       key,label:'Simpan jadwal pengganti',submitDisabled:!targets.length,before:targets.length ? '' : '<div class="inline-note">Belum ada tujuan yang cocok dengan kelas, kapasitas, dan ketersediaan jadwal.</div>',
       footer:'<div id="makeup-preview" class="inline-note">Pilih siswa, sesi, dan tutor pengganti untuk melihat durasi.</div>',
     });
   const form = dialog.querySelector('form');
   const slotKey = item => [item.start,item.end,item.subject,sessionLevel(item)].join('|');
-  const daySessions = () => targets.filter(item => item.date === form.elements.targetDate.value);
+  const allowed = item => form.elements.otherLevels.checked || fitsLevel(item);
+  const daySessions = () => targets.filter(item => item.date === form.elements.targetDate.value && allowed(item));
   const listTutors = () => {
     const matches = daySessions().filter(item => slotKey(item) === form.elements.slot.value).sort((a,b) => showName('tutors',a.tutor).localeCompare(showName('tutors',b.tutor),'id'));
     const repeated = new Set(matches.map(item => item.tutor)).size < matches.length;
@@ -348,9 +354,22 @@ function studentMoveForm(key) {
     const sameLevel = item => Number(sessionLevel(item) !== sessionLevel(origin));
     const day = daySessions().sort((a,b) => sameLevel(a)-sameLevel(b) || a.start.localeCompare(b.start));
     const slots = new Map(day.map(item => [slotKey(item),item.start+'–'+item.end+' · '+[item.subject,sessionLevel(item)].filter(Boolean).join(' ')]));
-    form.elements.slot.innerHTML = optionList([['',slots.size ? 'Pilih sesi ('+slots.size+')' : 'Tidak ada pertemuan '+origin.subject+' di tanggal ini'],...slots],'');
+    form.elements.slot.innerHTML = optionList([['',slots.size ? 'Pilih sesi ('+slots.size+')' : 'Tidak ada pertemuan di tanggal ini'],...slots],slots.size === 1 ? [...slots.keys()][0] : '');
+    const dates = [...new Set(targets.filter(allowed).map(item => item.date))].filter(date => date !== form.elements.targetDate.value).slice(0,4);
+    const note = byId('makeup-dates');
+    note.hidden = Boolean(slots.size);
+    note.innerHTML = `Tidak ada pertemuan ${clean(form.elements.otherLevels.checked ? origin.subject : className)} pada ${formatDate(form.elements.targetDate.value,{weekday:'long',day:'numeric',month:'long'})}. `+
+      (dates.length ? 'Tanggal terdekat yang ada: '+dates.map(date => `<button type="button" class="date-pick" data-date="${date}">${formatDate(date,{weekday:'short',day:'numeric',month:'short'})}</button>`).join(' ') :
+        'Belum ada pertemuan lain yang bisa dipilih.');
     listTutors();
   };
+  byId('makeup-dates').addEventListener('click',event => {
+    const date = event.target.closest('[data-date]')?.dataset.date;
+    if (!date) return;
+    form.elements.targetDate.value = date;
+    listTargets();
+  });
+  form.elements.otherLevels.addEventListener('change',listTargets);
   form.elements.targetDate.addEventListener('change',listTargets);
   form.elements.slot.addEventListener('change',listTutors);
   listTargets();

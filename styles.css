@@ -945,3 +945,9 @@ th,td{padding:11px 14px}
 
 .field input,.field select,.field textarea{min-width:0;max-width:100%}
 @media(max-width:540px){.field input[type=date],.field input[type=time],.field input[type=month]{-webkit-appearance:none;appearance:none;text-align:left}}
+
+.makeup-options{gap:8px}
+.check-line{display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:650;color:#4d6282}
+.check-line input{width:16px;height:16px;min-height:16px;margin:0;accent-color:var(--blue)}
+.date-pick{margin:3px 2px 0 0;padding:4px 9px;border:1px solid #c7d8fc;border-radius:7px;background:#fff;color:var(--blue);font-size:12px;font-weight:750}
+.date-pick:hover{background:#eaf1ff}
