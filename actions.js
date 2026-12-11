@@ -7,7 +7,8 @@ function tutorChoices(program, chosen = '', blank = 'Pilih pengajar') {
   return optionList([['',blank]],chosen)+group('Mengajar '+program,teaches)+group('Pengajar lain',others);
 }
 const studentOptions = (active = false) => db.students.filter(item => !active || item.status === 'Aktif').map(student => [student.id,student.name]);
-const sessionOptions = items => items.slice().sort(byNewest).map(item => [item.id,item.title+' · '+shortDate(item.date)+' · '+item.start]);
+const sessionOptions = items => items.slice().sort(bySchedule).map(item => [item.id,formatDate(item.date,{weekday:'short',day:'numeric',month:'short'})+' · '+item.start+' · '+item.title]);
+const nearSessions = (items,back = 0) => items.filter(item => item.date >= addDays(localToday(),-back) && item.date <= addDays(localToday(),7));
 const groupField = (label, input, wide) => `<label class="field ${wide ? 'wide' : ''}"><span>${clean(label)}</span>${input}</label>`;
 const textField = (name,label,value='',options={}) => groupField(label,`<input name="${name}" type="${options.type || 'text'}" value="${clean(value)}" ${options.attrs || ''} ${options.optional ? '' : 'required'}>`,options.wide);
 const notesField = (name,label,value='',optional=false) => groupField(label,`<textarea name="${name}" maxlength="300" ${optional ? '' : 'required'}>${clean(value)}</textarea>`,true);
@@ -373,10 +374,10 @@ function submitSessionCancellation(data,key) {
 }
 function selectSession(operation) {
   const accepts = {extra:item => activeRoster(item).length,cover:item => !attendanceStarted(item),move:item => !sessionLocked(item)};
-  const list = db.sessions.filter(accepts[operation]);
-  if (!list.length) return toast('Tidak ada sesi yang bisa dipilih.',true);
+  const list = nearSessions(db.sessions.filter(accepts[operation]),operation === 'extra' ? 7 : 0);
+  if (!list.length) return toast('Tidak ada pertemuan dalam 7 hari ke depan yang bisa dipilih.',true);
   const title = {extra:'Catat extra jam',cover:'Tunjuk pengajar pengganti',move:'Ubah jadwal pertemuan'}[operation];
-  formDialog(title,'Pilih kelas yang ingin diproses.','select-session',selectField('session','Sesi kelas',sessionOptions(list)),{key:operation,label:'Lanjutkan'});
+  formDialog(title,'Pilih pertemuan dalam 7 hari ke depan. Untuk tanggal lain, klik pertemuannya di kalender Jadwal.','select-session',selectField('session','Pertemuan',[['','Pilih pertemuan ('+list.length+')'],...sessionOptions(list)]),{key:operation,label:'Lanjutkan'});
 }
 function coverForm(session) {
   if (!session) return;

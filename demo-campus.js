@@ -1,4 +1,3 @@
-const CAMPUS_DEMO_STUDENTS = 520;
 const ZAHRA_TUTOR = 'demo-zahra';
 
 function campusStudent(number,subject,grade,joined) {
@@ -14,6 +13,16 @@ function campusTutor(id,name,subjects,started) {
   return {id,name,subject:subjects[0],subjects,started,availability:'Senin–Sabtu sesuai jadwal',position:'Tutor',status:'Aktif',contact:'—'};
 }
 
+const campusClasses = [
+  ['Calistung SD','Calistung','SD','2 SD','t4',[[0,'14:00'],[5,'09:00']],'Ruang 4'],
+  ['IPA SD','IPA','SD','5 SD','t3',[[2,'15:00'],[4,'18:30']],'Ruang 3'],
+  ['IPA SMP','IPA','SMP','8 SMP','t8',[[2,'18:00'],[5,'13:30']],'Ruang 4'],
+  ['Matematika SMA/SMK','Matematika','SMA/SMK','10 SMA','t7',[[0,'17:30'],[5,'12:00']],'Ruang 3'],
+  ['Bahasa Inggris SD','Bahasa Inggris','SD','6 SD','t6',[[1,'16:30'],[4,'14:00']],'Ruang 2'],
+  ['IPA SMA/SMK','IPA','SMA/SMK','11 SMA','t3',[[1,'15:00'],[3,'15:00']],'Ruang 1'],
+];
+const CAMPUS_CLASS_SIZE = 8;
+
 function addCampusDemo(data) {
   if (data.campusDemoAdded) return false;
   const today = localToday();
@@ -22,33 +31,13 @@ function addCampusDemo(data) {
   const through = weeklyHorizon(today);
   const monday = weekStart(from);
   const weeks = Math.floor((dateAt(through)-dateAt(monday))/604800000)+1;
-  const cohorts = [
-    ['SD','4 SD','Matematika'],['SD','5 SD','Calistung'],['SMP','7 SMP','Matematika'],
-    ['SMP','8 SMP','IPA'],['SMP','9 SMP','Matematika'],['SMA/SMK','10 SMA','Bahasa Inggris'],
-    ['SMA/SMK','11 SMK','Matematika'],['SD','6 SD','Bahasa Inggris'],['UTBK','12 SMA','Persiapan UTBK'],
-  ];
-  const lanes = Array.from({length:8},(_,i) => {
-    const key = 'kampus-pengajar-'+(i+1);
-    const existing = data.tutors.find(item => item.id === key);
-    return existing ?? campusTutor(key,'Pengajar Kampus '+(i+1),subjects,i%2 ? '2022-03-01' : '2024-08-01');
-  });
   const zahra = data.tutors.find(item => item.id === ZAHRA_TUTOR) ??
     campusTutor(ZAHRA_TUTOR,'Miss Zahra',['Matematika'],'2023-08-15');
   if (!data.tutors.some(item => item.id === ZAHRA_TUTOR)) data.tutors.push(zahra);
-  for (const teacher of lanes) {
-    if (!data.tutors.some(item => item.id === teacher.id)) data.tutors.push(teacher);
-  }
 
-  const missing = Math.max(0,CAMPUS_DEMO_STUDENTS-data.students.length);
   const added = [];
   const groups = [];
-  const enrolled = new Map();
-  for (const group of data.classes ?? []) {
-    for (const student of group.students) {
-      if (!enrolled.has(student)) enrolled.set(student,new Set());
-      enrolled.get(student).add(group.subject);
-    }
-  }
+  const placed = new Set((data.classes ?? []).flatMap(group => group.students));
   const idSet = new Set(data.students.map(item => item.id));
   let serial = 0;
   const createStudent = (subject,grade) => {
@@ -64,66 +53,43 @@ function addCampusDemo(data) {
     ['Matematika SMP · Privat', '8 SMP', 1, [[0,'17:30'],[4,'12:30']]],
   ];
   for (const [name,grade,size,slots] of zahraGroups) {
-    const count = Math.min(size,missing-added.length);
-    if (!count) continue;
     groups.push({id:id(),name,subject:'Matematika',level:'SMP',tutor:zahra.id,
-      capacity:size === 1 ? 1 : 12,students:Array.from({length:count},() => createStudent('Matematika',grade)),
+      capacity:size === 1 ? 1 : 12,students:Array.from({length:size},() => createStudent('Matematika',grade)),
       pattern:slots.map(([day,start]) => ({day,start,shift:'Siang',room:'Ruang Zahra'})),weekly:{from,through}});
   }
 
-  const regular = new Map();
+  // Base students without a class join the matching example class, so every program has one small class.
+  const waiting = new Map();
   for (const student of data.students) {
-    if (student.status !== 'Aktif' || !/^s\d+$/.test(student.id)) continue;
-    if (enrolled.has(student.id)) continue;
-    for (const subject of programsFor(student).slice(0,1)) {
-      const level = subject === 'Persiapan UTBK' ? 'UTBK' : gradeLevel(student.grade);
-      if (!sessionLevels.includes(level)) continue;
-      const key = level+'|'+subject;
-      if (!regular.has(key)) regular.set(key,[]);
-      regular.get(key).push(student.id);
-    }
-  }
-  let cohort = 0;
-  while (added.length < missing) {
-    const [level,grade,subject] = cohorts[cohort++%cohorts.length];
+    if (student.status !== 'Aktif' || !/^s\d+$/.test(student.id) || placed.has(student.id)) continue;
+    const subject = programsFor(student)[0];
+    const level = subject === 'Persiapan UTBK' ? 'UTBK' : gradeLevel(student.grade);
     const key = level+'|'+subject;
-    if (!regular.has(key)) regular.set(key,[]);
-    const target = level === 'UTBK' ? 5 : 11;
-    const count = Math.min(target,missing-added.length);
-    for (let i=0;i<count;i++) regular.get(key).push(createStudent(subject,grade));
+    if (!waiting.has(key)) waiting.set(key,[]);
+    waiting.get(key).push(student.id);
   }
-  let index = 0;
-  for (const [key,students] of regular) {
+  for (const [name,subject,level,grade,preferred,slots,room] of campusClasses) {
+    if ((data.classes ?? []).some(group => group.name === name)) continue;
+    const tutor = data.tutors.find(item => item.id === preferred && item.status === 'Aktif' && subjectsForTutor(item).includes(subject)) ??
+      data.tutors.find(item => item.status === 'Aktif' && subjectsForTutor(item).includes(subject));
+    if (!tutor) continue;
+    const students = (waiting.get(level+'|'+subject) ?? []).splice(0,classCapacity(level));
+    while (students.length < CAMPUS_CLASS_SIZE) students.push(createStudent(subject,grade));
+    groups.push({id:id(),name,subject,level,tutor:tutor.id,capacity:classCapacity(level),students,
+      pattern:slots.map(([day,start]) => ({day,start,shift:start >= '18:00' ? 'Malam' : 'Siang',room})),weekly:{from,through}});
+  }
+  for (const [key,students] of waiting) {
     const [level,subject] = key.split('|');
-    const target = level === 'UTBK' ? 5 : 11;
-    const groupCount = Math.ceil(students.length/target);
-    const size = Math.floor(students.length/groupCount);
-    const remainder = students.length%groupCount;
-    let offset = 0;
-    for (let i=0;i<groupCount;i++) {
-      const lane = index%lanes.length;
-      const wave = Math.floor(index/lanes.length);
-      const day = wave%3;
-      const shiftIndex = Math.floor(wave/3);
-      const members = size+Number(i<remainder);
-      const pattern = [day,day+3].map(day => {
-        const start = (day === 5 ? ['09:00','10:30','12:00','13:30'] : ['13:30','15:00','16:30','18:00'])[shiftIndex];
-        return {day,start,shift:start >= '18:00' ? 'Malam' : 'Siang',room:'Ruang Kampus '+(lane+1)};
-      });
-      groups.push({id:id(),name:subject+' '+level+' · '+String(++index).padStart(2,'0'),subject,level,
-        tutor:lanes[lane].id,capacity:classCapacity(level),students:students.slice(offset,offset+members),pattern,weekly:{from,through}});
-      offset += members;
+    for (const student of students) {
+      const group = (data.classes ?? []).filter(item => item.subject === subject && item.level === level && item.students.length < item.capacity)
+        .sort((a,b) => a.students.length-b.students.length)[0];
+      if (group) group.students.push(student);
     }
   }
   data.students.push(...added);
   (data.classes ??= []).push(...groups);
   // Historical example records make reports and fee calculations usable on first visit.
   const members = new Set([...added.map(item => item.id),...data.students.filter(item => /^s\d+$/.test(item.id)).map(item => item.id)]);
-  for (const group of data.classes) {
-    if (data.scaleDemoLoaded && / · Contoh \d+$/.test(group.name)) {
-      for (const student of group.students) members.add(student);
-    }
-  }
   addCampusSessions(data,groups,monday,weeks,from);
   addCampusInvoices(data,members,period);
   data.campusDemoAdded = true;

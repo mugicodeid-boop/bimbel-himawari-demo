@@ -317,8 +317,8 @@ function replacementSlots(origin) {
 function studentMoveForm(key) {
   const origin = getSession(key);
   if (!origin) {
-    const options = db.sessions.filter(item => activeRoster(item).some(student => canMoveStudent(item,student)));
-    return formDialog('Reschedule','Pilih sesi asal siswa yang ingin di-reschedule.','move-source',
+    const options = nearSessions(db.sessions.filter(item => activeRoster(item).some(student => canMoveStudent(item,student))));
+    return formDialog('Reschedule','Pilih sesi asal dalam 7 hari ke depan. Untuk tanggal lain, klik pertemuannya di kalender Jadwal.','move-source',
       selectField('session','Sesi asal',[['','Pilih sesi'],...sessionOptions(options)]),{label:'Lanjutkan'});
   }
   const self = state.role === 'student';
@@ -329,19 +329,30 @@ function studentMoveForm(key) {
   formDialog(self ? 'Ganti jadwal' : 'Reschedule',clean(origin.title)+' · '+datedSession(origin),self ? 'self-move' : 'move-student',
     (self ? '' : selectField('student','Siswa',[['','Pilih siswa'],...students.map(student => [student,showName('students',student)])]))+
     dateField('targetDate','Tanggal pengganti',targets[0]?.date ?? origin.date)+
-    selectField('target','Sesi pengganti',[['','Pilih sesi']])+
+    selectField('slot','Sesi pengganti',[['','Pilih sesi']])+selectField('target','Tutor pengganti',[['','Pilih tutor']])+
     notesField('reason','Alasan reschedule'),{
       key,label:'Simpan jadwal pengganti',submitDisabled:!targets.length,before:targets.length ? '' : '<div class="inline-note">Belum ada tujuan yang cocok dengan kelas, kapasitas, dan ketersediaan jadwal.</div>',
-      footer:'<div id="makeup-preview" class="inline-note">Pilih siswa dan sesi pengganti untuk melihat durasi.</div>',
+      footer:'<div id="makeup-preview" class="inline-note">Pilih siswa, sesi, dan tutor pengganti untuk melihat durasi.</div>',
     });
   const form = dialog.querySelector('form');
+  const slotKey = item => [item.start,item.end,item.subject,sessionLevel(item)].join('|');
+  const daySessions = () => targets.filter(item => item.date === form.elements.targetDate.value);
+  const listTutors = () => {
+    const matches = daySessions().filter(item => slotKey(item) === form.elements.slot.value).sort((a,b) => showName('tutors',a.tutor).localeCompare(showName('tutors',b.tutor),'id'));
+    const repeated = new Set(matches.map(item => item.tutor)).size < matches.length;
+    form.elements.target.innerHTML = optionList([['',matches.length ? 'Pilih tutor' : 'Pilih sesi dulu'],
+      ...matches.map(item => [item.id,showName('tutors',item.tutor)+(repeated ? ' · '+item.room : '')+(self && activeRoster(item).includes(person) ? ' · Tambah waktu' : '')])],
+      matches.length === 1 ? matches[0].id : '');
+  };
   const listTargets = () => {
     const sameLevel = item => Number(sessionLevel(item) !== sessionLevel(origin));
-    const day = targets.filter(item => item.date === form.elements.targetDate.value).sort((a,b) => sameLevel(a)-sameLevel(b) || a.start.localeCompare(b.start));
-    form.elements.target.innerHTML = optionList([['',day.length ? 'Pilih sesi ('+day.length+')' : 'Tidak ada pertemuan '+origin.subject+' di tanggal ini'],
-      ...day.map(item => [item.id,item.start+'–'+item.end+' · '+item.title+' · '+showName('tutors',item.tutor)+(self && activeRoster(item).includes(person) ? ' · Tambah waktu' : '')])],'');
+    const day = daySessions().sort((a,b) => sameLevel(a)-sameLevel(b) || a.start.localeCompare(b.start));
+    const slots = new Map(day.map(item => [slotKey(item),item.start+'–'+item.end+' · '+[item.subject,sessionLevel(item)].filter(Boolean).join(' ')]));
+    form.elements.slot.innerHTML = optionList([['',slots.size ? 'Pilih sesi ('+slots.size+')' : 'Tidak ada pertemuan '+origin.subject+' di tanggal ini'],...slots],'');
+    listTutors();
   };
   form.elements.targetDate.addEventListener('change',listTargets);
+  form.elements.slot.addEventListener('change',listTutors);
   listTargets();
   form.addEventListener('change',() => {
     const target = getSession(form.elements.target.value);
