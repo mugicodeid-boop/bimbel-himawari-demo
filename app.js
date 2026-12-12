@@ -9,15 +9,15 @@ const menuItems = [
 const pageCatalog = Object.fromEntries(menuItems.map(([key,label,symbol]) => [key,{label,symbol}]));
 const academicNav = ['Akademik',[['schedule','Jadwal'],['classes','Kelas'],['attendance','Absensi']]];
 const studentNav = ['Siswa',[['admissions','Pendaftaran'],['students','Data siswa'],['points','Poin'],['parent-reports','Laporan orang tua']]];
-const adminPages = ['dashboard','schedule','classes','attendance','admissions','students','points','parent-reports','billing'];
+const adminPages = ['dashboard','schedule','classes','attendance','admissions','students','points','parent-reports','billing','payroll'];
 const roles = {
   owner:{label:'Owner',title:'Pemilik bimbel',name:'Owner Himawari',avatar:'OH',icon:'crown',description:'Analitik, keputusan, dan akses Admin',
-    pages:[...adminPages,'payroll','reports','tutors','settings','backup'],
+    pages:[...adminPages,'reports','tutors','settings','backup'],
     nav:[['',[['dashboard','Ringkasan']]],academicNav,studentNav,
       ['Keuangan',[['billing','Pembayaran'],['payroll','Penggajian'],['reports','Laporan bulanan']]],
       ['Pengaturan',[['tutors','Tutor'],['settings','Akses admin'],['backup','Cadangan data']]]]},
   admin:{label:'Admin',title:'Administrator',icon:'shield-check',description:'Jadwal, siswa, absensi, dan tagihan',pages:adminPages,
-    nav:[['',[['dashboard','Beranda']]],academicNav,studentNav,['Keuangan',[['billing','Pembayaran']]]]},
+    nav:[['',[['dashboard','Beranda']]],academicNav,studentNav,['Keuangan',[['billing','Pembayaran'],['payroll','Penggajian']]]]},
   tutor:{label:'Pengajar',title:'Pengajar',icon:'graduation-cap',description:'Jadwal mengajar dan QR pribadi',pages:['dashboard','schedule','class-team','attendance','teaching'],
     nav:[['',[['dashboard','Hari ini'],['schedule','Jadwal mengajar'],['class-team','Kelas & tim'],['attendance','Absensi saya'],['teaching','Rekap mengajar']]]]},
   student:{label:'Siswa',title:'Peserta bimbel',icon:'book-open',description:'Jadwal belajar, QR, poin, dan tagihan',pages:['dashboard','schedule','attendance','points','my-billing'],
@@ -109,7 +109,7 @@ function readStore() {
   try {
     const stored = JSON.parse(localStorage.getItem(DB_KEY));
     return stored && Array.isArray(stored.students) ?
-      addAttendanceDemoScenarios({...stored,employees:stored.employees ?? demoEmployees(),admins:stored.admins ?? demoAdmins()}) : demoSeed();
+      addAttendanceDemoScenarios({...stored,rates:normalizePayrollRates(stored.rates),employees:stored.employees ?? demoEmployees(),admins:stored.admins ?? demoAdmins()}) : demoSeed();
   } catch {
     return demoSeed();
   }
@@ -406,7 +406,7 @@ function handleControl(e) {
     if (value && state.page === 'attendance') state.period = value.slice(0,7);
   }
   state[control] = value || (control === 'date' ? DEMO_DAY : '');
-  if (control === 'period' && state.page === 'reports') history.replaceState(null,'','#reports/'+value);
+  if (control === 'period' && ['reports','payroll'].includes(state.page)) history.replaceState(null,'','#'+state.page+'/'+value);
   state.pageIndex = 0;
   render(false,e.target);
 }

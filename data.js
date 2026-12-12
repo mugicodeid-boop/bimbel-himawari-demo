@@ -152,7 +152,7 @@ function demoSeed() {
     changes: [{id:'ch1', session:'k4', date:'2026-11-26', before:'29 Nov 2026, 15:30–17:00', after:'30 Nov 2026, 15:30–17:00', reason:'Penyesuaian jadwal siswa', admin:'Admin Himawari'}],
     covers: [{id:'co1', session:'ks0', tutor:'t1', substitute:'t7', date:'2026-11-03', reason:'Tutor utama berhalangan', admin:'Admin Himawari'}],
     extras: [{id:'e1', session:'ks6', student:'s1', tutor:'t7', date:'2026-11-06', minutes:30, reason:'Pembahasan soal tambahan', approver:'Admin Himawari', bill:0}],
-    rates:{day:70000, night:90000, seniorDay:85000, seniorNight:105000, extra:50000},
+    rates:demoPayrollRates(),
     payroll:{},
     notifications:[],
     activity:[

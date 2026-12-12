@@ -255,41 +255,45 @@ function billingHistory(scope,period) {
       rupiah(item.amount),clean(item.admin || '—'),clean(paymentWhen(item)),
     ]);
 }
-function seniorOn(tutor,date) {
-  const anniversary = dateAt(tutor.started);
-  anniversary.setUTCFullYear(anniversary.getUTCFullYear()+2);
-  return date > anniversary;
-}
-function tutorPayroll(period) {
-  const snapshot = db.payroll[period];
-  if (snapshot) return snapshot.rows;
-  const periodEnd = dateAt(period+'-01');
-  periodEnd.setUTCMonth(periodEnd.getUTCMonth()+1,0);
-  return db.tutors.map(tutor => {
-    const sessions = db.sessions.filter(session => session.tutor === tutor.id && session.date.startsWith(period) && classDelivered(session));
-    let day = 0;
-    let fee = 0;
-    for (const session of sessions) {
-      const isDay = sessionShift(session) === 'Siang';
-      const senior = seniorOn(tutor,dateAt(session.date));
-      const rate = senior ? (isDay ? db.rates.seniorDay : db.rates.seniorNight) : (isDay ? db.rates.day : db.rates.night);
-      if (isDay) day++;
-      fee += rate;
-    }
-    const extra = extraTutorMinutes(tutor.id,period);
-    return {id:tutor.id,name:tutor.name,subject:subjectsForTutor(tutor).join(' · '),senior:seniorOn(tutor,periodEnd),day,night:sessions.length-day,extra,total:fee+Math.round(extra/60*db.rates.extra)};
-  });
-}
 function payroll() {
   const items = tutorPayroll(state.period);
   const final = db.payroll[state.period];
-  return pageTitle('Penggajian','Fee mengikuti shift Siang atau Malam. Minimum pengajar 8 sesi per bulan.',button('Atur tarif','sliders-horizontal','rates-form')+exportMenu('payroll-export','payroll-pdf')+(!final ? button('Finalisasi','lock-keyhole','payroll-final','primary') : ''))+`<div class="metrics">
-    ${metric('Total fee',compactMoney(items.reduce((total,item) => total+item.total,0)),'banknote','t-green','',1)}
+  const legacy = final && !usesAttendanceRates(final.rates);
+  const missing = payrollMissingRates(items);
+  const status = chip(final ? 'Final' : 'Draf')+(legacy ? chip('Tarif per sesi') : '')+
+    (missing ? chip(missing+' pertemuan belum punya tarif','amber') : '')+
+    (final?.review?.length ? chip(final.review.length+' koreksi perlu direkonsiliasi','amber') : '');
+  const rates = final || !isOwner() ? button('Lihat tarif','sliders-horizontal','payroll-rates') :
+    button('Atur tarif','sliders-horizontal','rates-form');
+  const actions = rates+exportMenu('payroll-export','payroll-pdf')+
+    (isOwner() && !final && !missing ? button('Finalisasi','lock-keyhole','payroll-final','primary') : '');
+  const periods = [...db.sessions,...Object.keys(db.payroll).map(period => ({period}))];
+  const description = legacy ? 'Rekap ini difinalisasi dengan tarif per sesi.' :
+    'Honor per pertemuan dihitung dari tarif kategori dan masa kerja tutor dikali jumlah siswa hadir.';
+  return pageTitle('Penggajian',description,actions)+`<div class="metrics">
+    ${metric(missing ? 'Total sementara' : 'Total honor',compactMoney(items.reduce((total,item) => total+item.total,0)),'banknote','t-green','',1)}
     ${metric('Pengajar dihitung',items.length,'graduation-cap','t-violet','',2)}
-    ${metric('Sesi tercatat',items.reduce((total,item) => total+item.day+item.night,0),'calendar-check','',null,3)}
+    ${metric('Kehadiran siswa',legacy ? '—' : items.reduce((total,item) => total+payrollAttendance(item),0),'users-round','',null,3)}
     ${metric('Extra jam',items.reduce((total,item) => total+item.extra,0)+' menit','timer','t-amber',null,4)}
-    </div><section class="panel animate" style="--order:4">${toolbar(chip(final ? 'Final' : 'Draf')+(final?.review?.length ? chip(final.review.length+' koreksi perlu direkonsiliasi','amber') : ''),periodControl(db.sessions))}
-    ${dataRows(items,['Pengajar','Masa kerja akhir bulan','Minimum bulanan','Sesi siang','Sesi malam','Extra jam','Total fee'],(item,i) => [personCell(item.name,item.subject,i),item.senior ? '> 2 tahun' : '≤ 2 tahun',chip(item.day+item.night+' / '+TUTOR_MONTH_TARGET,item.day+item.night < TUTOR_MONTH_TARGET ? 'amber' : 'green'),item.day,item.night,item.extra+' menit',rupiah(item.total)])}</section>`;
+    </div><section class="panel animate" style="--order:4">${toolbar(status,periodControl(periods))}
+    ${dataRows(items,['Pengajar','Target sesi','Sesi siang','Sesi malam','Kehadiran siswa','Extra jam','Total honor','Rincian'],(item,i) => [
+      personCell(item.name,item.subject,i),
+      chip(item.day+item.night+' / '+TUTOR_MONTH_TARGET,item.day+item.night < TUTOR_MONTH_TARGET ? 'amber' : 'green'),
+      item.day,item.night,payrollAttendance(item) ?? '—',item.extra+' menit',rupiah(item.total),
+      item.meetings ? openButton('Per pertemuan','payroll-detail',item.id) : '—',
+    ])}</section>`;
+}
+
+function payrollDetail(key) {
+  const item = tutorPayroll(state.period).find(row => row.id === key);
+  if (!item?.meetings) return;
+  showDialog('Rincian Honor Pengajar',clean(item.name)+' · '+monthLabel(state.period),
+    definition([['Kehadiran siswa',payrollAttendance(item)],['Honor extra',rupiah(item.extraFee)],['Total honor tercatat',rupiah(item.total)]])+
+    (item.meetings.length ? table(['Pertemuan','Tarif per siswa','Hadir','Honor'],item.meetings.map(meeting => [
+      clean(formatDate(meeting.date))+'<br><strong>'+clean(meeting.title)+'</strong>',
+      meeting.rate === null ? 'Jenjang belum diatur' : rupiah(meeting.rate)+'<br>'+payrollCategories[meeting.category]+' · '+payrollTenures[meeting.senior ? 'senior' : 'standard'],
+      meeting.present,meeting.fee === null ? 'Perlu diperiksa' : rupiah(meeting.fee),
+    ])) : empty('Belum ada pertemuan','Rincian muncul setelah kehadiran tutor tercatat.'))+dialogActions());
 }
 function getReport() {
   if (state.page === 'parent-reports' && canEdit()) {
@@ -358,7 +362,7 @@ function settingsPage() {
   return pageTitle('Akses Admin','Atur siapa yang bisa mengelola operasional Himawari.',
     button('Tambah admin','user-round-plus','admin-form','primary'))+
     `<section class="panel animate" style="--order:1">
-      ${nav}${panelHead('Akun Admin','Admin mengelola jadwal, siswa, absensi, dan tagihan. Pengaturan akses dan penggajian dikelola Owner.')}
+      ${nav}${panelHead('Akun Admin','Admin mengelola jadwal, siswa, absensi, dan tagihan serta dapat meninjau rekap penggajian.')}
       ${toolbar(searchBox('Cari nama atau email admin…'))}
       ${dataRows(accounts.filter(item => queryMatches(item.name,item.email)),['Admin','Ditambahkan','Tugas terbuka','Status','Aksi'],(item,i) => [
         personCell(item.name,item.email,i),formatDate(item.created),

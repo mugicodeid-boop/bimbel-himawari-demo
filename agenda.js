@@ -1,4 +1,4 @@
-const sessionLevels = ['SD','SMP','SMA/SMK','UTBK'];
+const sessionLevels = ['PD','SD','SMP','SMA/SMK','UTBK'];
 const bySchedule = (a,b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start) || a.title.localeCompare(b.title);
 
 function gradeLevel(grade) {
@@ -7,6 +7,7 @@ function gradeLevel(grade) {
   if (/\b(?:SMA|SMK|MA)\b/.test(label)) return 'SMA/SMK';
   if (/\b(?:SMP|MTS)\b/.test(label)) return 'SMP';
   if (/\b(?:SD|MI)\b/.test(label)) return 'SD';
+  if (/\bPD\b/.test(label)) return 'PD';
   return '';
 }
 

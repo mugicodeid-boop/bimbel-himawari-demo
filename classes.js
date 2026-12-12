@@ -2,9 +2,9 @@ const CLASS_PREVIEW_WEEKS = 8;
 const classById = key => (db.classes ?? []).find(group => group.id === key);
 const MAX_WEEKLY_MEETINGS = 6;
 const classCapacity = level => level === 'UTBK' ? 6 : 12;
-const schoolGrades = {SD:['1','2','3','4','5','6'],SMP:['7','8','9'],'SMA/SMK':['10','11','12'],UTBK:['12','Lulusan']};
+const schoolGrades = {PD:['PD'],SD:['1','2','3','4','5','6'],SMP:['7','8','9'],'SMA/SMK':['10','11','12'],UTBK:['12','Lulusan']};
 const gradeOptions = (level,any) => [['',any ? 'Semua tingkatan kelas' : 'Pilih tingkatan kelas'],
-  ...(schoolGrades[level] ?? []).map(grade => [grade,grade === 'Lulusan' ? grade : 'Kelas '+grade])];
+  ...(schoolGrades[level] ?? []).map(grade => [grade,/^\d+$/.test(grade) ? 'Kelas '+grade : grade])];
 const schoolFields = (level,grade,any = false) => selectField('level','Tingkatan sekolah',[['','Pilih tingkatan sekolah'],...sessionLevels],level)+
   selectField('schoolGrade',any ? 'Tingkatan kelas' : 'Tingkatan kelas di sekolah',gradeOptions(level,any),grade,any);
 function bindGradeOptions(form,any = false) {
@@ -18,7 +18,7 @@ const classSeatsAvailable = group => Math.max(0,group.capacity-activeClassMember
 function studentFitsSubjectLevel(person,subject,level,schoolGrade) {
   const details = person?.subjectDetails?.[subject];
   const sameLevel = details ? details.level === level || level === 'UTBK' && details.level === 'SMA/SMK' : studentFitsLevel(person,level);
-  const grade = details?.schoolGrade ?? person?.grade?.match(/^\s*(\d{1,2})\b/)?.[1];
+  const grade = details?.schoolGrade ?? (gradeLevel(person?.grade) === 'PD' ? 'PD' : person?.grade?.match(/^\s*(\d{1,2})\b/)?.[1]);
   return sameLevel && (!schoolGrade || schoolGrade === grade);
 }
 const classMatches = (person,group) => person?.status === 'Aktif' && programsFor(person).includes(group.subject) &&

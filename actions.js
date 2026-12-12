@@ -569,12 +569,44 @@ function payForm(item) {
   updateProof();
 }
 function ratesForm() {
-  const labels = {day:'Siang ≤ 2 tahun',night:'Malam ≤ 2 tahun',seniorDay:'Siang > 2 tahun',seniorNight:'Malam > 2 tahun',extra:'Extra per jam'};
-  formDialog('Atur Tarif Demo','Fee mengikuti shift Siang atau Malam yang dipilih pada jadwal. Tarif mengikuti masa kerja pada tanggal sesi. Extra jam dihitung prorata.','rates',
-    Object.entries(labels).map(([key,label]) => numberField(key,label+' (Rp)',db.rates[key],0)).join(''));
+  formDialog('Atur Tarif Penggajian','Isi nominal rupiah per siswa hadir. Masa kerja dihitung pada tanggal pertemuan.','rates',
+    numberField('extra','Extra per jam (Rp)',db.rates.extra,0,MAX_PAYROLL_RATE),{
+      before:payrollRatesTable(db.rates,(key,label) =>
+        `<div class="field"><input type="number" name="${key}" value="${db.rates[key]}" aria-label="${clean(label)}" min="0" max="${MAX_PAYROLL_RATE}" step="1" required></div>`),
+    });
+}
+function payrollRatesTable(rates,cell = key => rupiah(rates[key])) {
+  return table(['Kategori',...Object.values(payrollTenures)],Object.entries(payrollCategories).map(([category,label]) => [
+    label,...Object.entries(payrollTenures).map(([tenure,caption]) => cell(payrollRateKey(category,tenure),label+' '+caption+' (Rp per siswa)')),
+  ]));
+}
+function viewPayrollRates() {
+  const final = db.payroll[state.period];
+  const rates = final ? final.rates : db.rates;
+  const attendanceRates = usesAttendanceRates(rates);
+  const detail = attendanceRates ? payrollRatesTable(rates)+definition([['Extra per jam',rupiah(rates.extra)]]) :
+    validSavedPayrollRates(rates) ? definition([['Siang ≤ 2 tahun',rupiah(rates.day)],['Malam ≤ 2 tahun',rupiah(rates.night)],
+      ['Siang > 2 tahun',rupiah(rates.seniorDay)],['Malam > 2 tahun',rupiah(rates.seniorNight)],['Extra per jam',rupiah(rates.extra)]]) :
+    empty('Tarif tidak tersimpan','Total honor tertera pada rekap final.');
+  showDialog('Tarif Penggajian',attendanceRates ? 'Rupiah per siswa hadir. Bahasa Inggris memakai tarif Bahasa dan UTBK memakai tarif SMA.' :
+    'Tarif per sesi pada rekap final '+monthLabel(state.period)+'.',detail+dialogActions());
 }
 function payrollFinal() {
   showDialog('Finalisasi Penggajian',monthLabel(state.period),`<p>Tarif dan hasil perhitungan periode ini akan disimpan sebagai rekap final.</p>${dialogActions(button('Simpan sebagai final','lock-keyhole','finalize','primary'))}`);
+}
+async function finalizePayroll() {
+  const period = state.period;
+  try {
+    await withLatestDemoData(() => {
+      if (!isOwner() || db.payroll[period]) return;
+      const rows = tutorPayroll(period);
+      requireInput(!payrollMissingRates(rows),'Periksa pertemuan yang belum memiliki tarif sebelum finalisasi.');
+      db.payroll[period] = {date:localToday(),rates:{...db.rates},rows};
+      auditAndRender('Rekap penggajian difinalisasi.','banknote',true);
+    });
+  } catch (error) {
+    toast(error.message || 'Rekap penggajian belum dapat difinalisasi.',true);
+  }
 }
 function changeRole(key) {
   if (state.page !== 'demo-entry' || !demoRoles.includes(key)) return;
@@ -853,11 +885,21 @@ const staffData = () => ({
     ...db.tutors.map(item => [item.name,item.position,subjectsForTutor(item).join(' · '),formatDate(item.started),item.contact,item.availability,item.status]),
   ],
 });
-const payrollData = () => ({
-  title:'Penggajian Pengajar',headers:['Pengajar','Mata pelajaran','Masa kerja akhir bulan','Target bulanan','Sesi siang','Sesi malam','Extra (menit)','Fee (Rp)'],
-  currencyColumns:[7],
-  rows:tutorPayroll(state.period).map(item => [item.name,item.subject,item.senior ? '> 2 tahun' : '≤ 2 tahun',item.day+item.night+' / '+TUTOR_MONTH_TARGET,item.day,item.night,item.extra,item.total]),
-});
+function payrollData() {
+  const rows = tutorPayroll(state.period);
+  const final = db.payroll[state.period];
+  const legacy = final && !usesAttendanceRates(final.rates);
+  const summary = [['Periode',monthLabel(state.period)],['Status',final ? 'Final' : 'Draf'],
+    ['Dasar honor',legacy ? 'Tarif per sesi' : 'Tarif per siswa hadir']];
+  const missing = payrollMissingRates(rows);
+  if (missing) summary.push(['Perlu diperiksa',missing+' pertemuan belum punya tarif']);
+  return {
+    title:'Penggajian Pengajar',headers:['Pengajar','Mata pelajaran','Masa kerja akhir bulan','Target sesi','Sesi siang','Sesi malam','Kehadiran siswa','Extra (menit)','Honor (Rp)'],
+    currencyColumns:[8],summary,
+    rows:rows.map(item => [item.name,item.subject,payrollTenures[item.senior ? 'senior' : 'standard'],
+      item.day+item.night+' / '+TUTOR_MONTH_TARGET,item.day,item.night,payrollAttendance(item) ?? '—',item.extra,item.total]),
+  };
+}
 function exportSheet(data, slug) {
   try {
     const sheet = XLSX.utils.aoa_to_sheet([data.headers,...data.rows]);
@@ -1161,11 +1203,13 @@ function validBackup(restored) {
   if (!restored.invoices.every(item => item.payments.every(payment => matchesShape(payment,{amount:'n',date:'d',method:'s',note:'s'}) &&
     (payment.proof === undefined || paymentImage(payment.proof))))) return false;
   if (!restored.attendance.every(item => item.corrections.every(change => matchesShape(change,{date:'d',admin:'s',before:'s',after:'s',reason:'s'})))) return false;
-  const rateKeys = ['day','night','seniorDay','seniorNight','extra'];
-  if (!rateKeys.every(key => Number.isSafeInteger(restored.rates[key]) && restored.rates[key] >= 0)) return false;
+  if (!validSavedPayrollRates(restored.rates)) return false;
   if (Array.isArray(restored.payroll) || typeof restored.payroll !== 'object') return false;
   if (!Object.entries(restored.payroll).every(([period,item]) => validMonth(period) && matchesShape(item,{date:'d',rows:'a'}) &&
-    item.rows.every(row => matchesShape(row,{id:'s',name:'s',subject:'s',senior:'b',day:'n',night:'n',extra:'n',total:'n'})))) return false;
+    item.rows.every(row => matchesShape(row,{id:'s',name:'s',subject:'s',senior:'b',day:'n',night:'n',extra:'n',total:'n'}) &&
+      (!usesAttendanceRates(item.rates) || matchesShape(row,{extraFee:'n',meetings:'a'}) &&
+        row.meetings.every(meeting => matchesShape(meeting,{id:'s',date:'d',title:'s',category:'s',senior:'b',present:'n',fee:'n'}) &&
+          (meeting.rate === null || validPayrollRate(meeting.rate))))))) return false;
   return validClasses(restored) && validAttendanceExtensions(restored) && restored.activity.every(item => allowedSymbols.has(item.icon));
 }
 async function restoreBackup(data) {
@@ -1184,7 +1228,7 @@ async function restoreBackup(data) {
     if (!isOwner()) return;
     const current = db;
     downloadBackup();
-    db = {...restored,admins:restored.admins ?? demoAdmins(),employees:restored.employees ?? [],moves:restored.moves ?? []};
+    db = {...restored,rates:normalizePayrollRates(restored.rates),admins:restored.admins ?? demoAdmins(),employees:restored.employees ?? [],moves:restored.moves ?? []};
     try {
       completeRestore();
     } catch (error) {
@@ -1205,7 +1249,7 @@ function completeRestore() {
 const ownerManagement = new Set([
   'admin-form','admin-add','admin-access-form','admin-access','assign-applicant',
   'tutor-form','tutor-detail','tutor','employee-form','employee-detail','employee','staff-export','staff-pdf',
-  'report-expense','rates-form','rates','payroll-final','finalize','payroll-export','payroll-pdf','backup-export','backup-form','restore',
+  'report-expense','rates-form','rates','payroll-final','finalize','backup-export','backup-form','restore',
   'reset-dialog','reset',
 ]);
 const canUseManagement = action => ownerManagement.has(action) ? isOwner() : canEdit();
@@ -1241,11 +1285,11 @@ const managementForms = {
     auditAndRender('Status pendaftaran diperbarui.','user-round-plus');
   },
   rates:data => {
-    const rateKeys = Object.keys(demoSeed().rates);
+    const rateKeys = [...payrollRateKeys,'extra'];
     const rates = Object.fromEntries(rateKeys.map(key => [key,Number(data[key])]));
-    requireInput(Object.values(rates).every(value => Number.isSafeInteger(value) && value >= 0),'Masukkan nominal tarif yang valid.');
+    requireInput(rateKeys.every(key => data[key] && validPayrollRate(rates[key]) && rates[key] <= MAX_PAYROLL_RATE),'Masukkan nominal tarif yang valid.');
     db.rates = rates;
-    auditAndRender('Tarif demo diperbarui.','banknote',true);
+    auditAndRender('Tarif penggajian diperbarui.','banknote',true);
   },
   'select-session':(data,key) => ({extra:extraForm,cover:coverForm,move:item => sessionForm(item,true)})[key]?.(getSession(data.session)),
 };
@@ -1274,7 +1318,7 @@ async function handleSubmit(event) {
       return managementForms[action]?.(data,form.dataset.key || '');
     };
     if (['admin-add','admin-access','assign-applicant','class-admit','place-student','student-subject','class-revise','class-plan','class-plan-publish',
-        'class-roster','class-settings','class-create','review','cover','session','attendance-correction','student-leave','cancel-session','report-expense'].includes(action)) await withLatestDemoData(submitAction);
+        'class-roster','class-settings','class-create','review','cover','session','attendance-correction','student-leave','cancel-session','report-expense','rates'].includes(action)) await withLatestDemoData(submitAction);
     else await submitAction();
   } catch (error) {
     formError(error.message || 'Data belum dapat disimpan.',form);
@@ -1346,12 +1390,10 @@ const managementActions = {
   'invoice-form':invoiceForm,
   'pay-form':key => payForm(pick('invoices',key)),
   'rates-form':ratesForm,
+  'payroll-rates':viewPayrollRates,
+  'payroll-detail':payrollDetail,
   'payroll-final':payrollFinal,
-  finalize:() => {
-    if (db.payroll[state.period]) return;
-    db.payroll[state.period] = {date:localToday(),rates:{...db.rates},rows:tutorPayroll(state.period)};
-    auditAndRender('Rekap penggajian difinalisasi.','banknote',true);
-  },
+  finalize:finalizePayroll,
   'payroll-export':() => exportSheet(payrollData(),'Himawari-penggajian'),
   'payroll-pdf':() => exportPDF(payrollData(),'Himawari-penggajian'),
   'report-export':() => {
